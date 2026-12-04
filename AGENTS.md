@@ -15,7 +15,7 @@ Dependency direction is inward: `controllers → usecases → domain`, and `repo
 ```
 cmd/tasks/                 # process entrypoint (calls apps)
 internal/
-  domain/                  # pure, immutable value objects (no I/O)
+  domain/                  # pure domain objects (no I/O)
   usecases/                # orchestration + repository ports (New/Save domain objects)
   repositories/            # SQLite implementations of usecase ports
   apps/                    # composition root (wires repositories + usecases + controllers)

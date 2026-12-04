@@ -5,7 +5,6 @@ import (
 	"time"
 )
 
-// Activity is the application's domain event (audit trail of what happened).
 type Activity struct {
 	user      *User
 	kind      string
