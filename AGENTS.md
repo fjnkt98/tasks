@@ -6,7 +6,7 @@ Learning project: a small Go ToDo web app (SQLite + HTMX). Prefer small, reviewa
 
 Build with the Go standard library as far as practical. Prefer `net/http`, `database/sql`, `html/template`, `log/slog`, and other stdlib packages over application frameworks or heavy middleware stacks. Keep third-party dependencies minimal and intentional (drivers, OTel, test helpers, etc.). Feature work and rearchitecture must keep this goal; do not introduce a web framework or similar abstraction layer unless explicitly asked.
 
-Prefer self-explanatory code over narrative comments. Do not add comments that only restate context, intent, or history for the reader (there is no golangci-lint rule for this yet; treat it as a project convention). Allowed exceptions: GoDoc on exported APIs when useful, `//nolint` / `//go:` / build and codegen directives, and brief comments required by a tool or a non-obvious invariant that the code cannot express.
+Prefer self-explanatory code over narrative comments. Documentation comments (including GoDoc) are forbidden; `mise run lint:go` runs `tools/nodoccomments` to enforce this. Allowed exceptions: `//nolint` / `//go:` / `//line` / build constraints / `//#nosec`, and `// Code generated ... DO NOT EDIT.` markers.
 
 ## Layout (clean architecture)
 
@@ -24,6 +24,7 @@ internal/
   schema/                  # SQL schema for sqlite3def
   testutils/               # shared test helpers
 e2e/                       # HTTP+DB end-to-end tests
+tools/                     # repo tooling (e.g. nodoccomments)
 ```
 
 Domain objects are immutable: fields are unexported, and changes go through methods that return a new value (for example `WithTitle`). Repository ports accept/return domain objects (`Save`, `Find*`). Do not import `controllers`, `views`, or `repositories` from `domain` or `usecases` (except that `repositories` implements `usecases` ports). Only `apps` composes them.
