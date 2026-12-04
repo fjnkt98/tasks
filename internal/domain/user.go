@@ -1,8 +1,10 @@
 package domain
 
 import (
+	"fmt"
 	"slices"
 	"strings"
+	"time"
 )
 
 type User struct {
@@ -48,19 +50,42 @@ func (u User) WithDigest(digest string) (User, error) {
 	return u, nil
 }
 
-func (u User) GrantRole(role Role) User {
-	if u.HasRole(role) {
-		return u
+func (u User) GrantRole(role Role) (User, []Activity, error) {
+	if !u.HasRole(role) {
+		u.roles = append(slices.Clone(u.roles), role)
 	}
-	u.roles = append(slices.Clone(u.roles), role)
-	return u
+	event, err := NewActivity(&u, ActivityKindAccount, fmt.Sprintf("grant role: %q", role), time.Time{})
+	if err != nil {
+		return User{}, nil, err
+	}
+	return u, []Activity{event}, nil
 }
 
-func (u User) RevokeRole(role Role) User {
+func (u User) RevokeRole(role Role) (User, []Activity, error) {
+	had := u.HasRole(role)
 	u.roles = slices.DeleteFunc(slices.Clone(u.roles), func(r Role) bool {
 		return r == role
 	})
-	return u
+	if !had {
+		return u, nil, nil
+	}
+	event, err := NewActivity(&u, ActivityKindAccount, fmt.Sprintf("revoke role: %q", role), time.Time{})
+	if err != nil {
+		return User{}, nil, err
+	}
+	return u, []Activity{event}, nil
+}
+
+func (u User) SignInActivity() (Activity, error) {
+	return NewActivity(&u, ActivityKindAccount, "signin", time.Time{})
+}
+
+func (u User) PasswordChangedActivity() (Activity, error) {
+	return NewActivity(&u, ActivityKindAccount, "change password", time.Time{})
+}
+
+func (u User) SignOutActivity() (Activity, error) {
+	return NewActivity(&u, ActivityKindAccount, "signout", time.Time{})
 }
 
 func (u User) IsNew() bool {

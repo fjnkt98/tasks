@@ -30,7 +30,7 @@ Domain objects are immutable: fields are unexported, and changes go through meth
 
 Import direction is enforced by `depguard` in `.golangci.yml` (run via `mise run lint:go` / CI). Reverse or sideways dependencies between these packages fail lint. `domain` is also forbidden from importing I/O packages (`database/sql`, `net/*`, `os/*`, `log/*`, drivers, etc.).
 
-Usecase logic that decides outcomes should stay free of I/O: load at the start of `Call`, decide with pure helpers (`Prepare*`, `Event*`), then persist at the end. `domain.Activity` is the application event; usecases treat it as `Event` and save via `saveEvents` after domain writes succeed.
+Domain logic and domain-event construction live in `domain` (for example `ChangeTitle`, `GrantRole`, `AddedActivity`). Usecases only load domain objects from repositories, call domain methods, and persist returned domain objects or `domain.Activity` values (via `saveEvents`) — they do not decide business outcomes.
 
 ## Testing
 

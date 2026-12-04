@@ -3,6 +3,7 @@ package usecases
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 
 	"github.com/fjnkt98/tasks/internal/domain"
@@ -78,7 +79,7 @@ func (u *taskUsecase) Add(ctx context.Context, userID int, title string) (domain
 		return domain.Task{}, fmt.Errorf("find user: %w", err)
 	}
 
-	task, err := PrepareAddTask(user, title)
+	task, err := domain.NewTask(0, &user, title, domain.TaskStatusCreated)
 	if err != nil {
 		return domain.Task{}, err
 	}
@@ -87,11 +88,11 @@ func (u *taskUsecase) Add(ctx context.Context, userID int, title string) (domain
 		return domain.Task{}, fmt.Errorf("save task: %w", err)
 	}
 
-	event, err := EventTaskAdded(&user, task)
+	event, err := task.AddedActivity()
 	if err != nil {
 		return domain.Task{}, err
 	}
-	if err := saveEvents(ctx, tx, u.activities, []Event{event}); err != nil {
+	if err := saveEvents(ctx, tx, u.activities, []domain.Activity{event}); err != nil {
 		return domain.Task{}, err
 	}
 
@@ -114,7 +115,7 @@ func (u *taskUsecase) UpdateTitle(ctx context.Context, userID int, id int, title
 		return domain.Task{}, fmt.Errorf("find task: %w", err)
 	}
 
-	task, err = PrepareUpdateTaskTitle(task, title)
+	task, event, err := task.ChangeTitle(title)
 	if err != nil {
 		return domain.Task{}, err
 	}
@@ -122,12 +123,7 @@ func (u *taskUsecase) UpdateTitle(ctx context.Context, userID int, id int, title
 	if err != nil {
 		return domain.Task{}, fmt.Errorf("save task: %w", err)
 	}
-
-	event, err := EventTaskTitleUpdated(task.User(), task)
-	if err != nil {
-		return domain.Task{}, err
-	}
-	if err := saveEvents(ctx, tx, u.activities, []Event{event}); err != nil {
+	if err := saveEvents(ctx, tx, u.activities, []domain.Activity{event}); err != nil {
 		return domain.Task{}, err
 	}
 
@@ -150,7 +146,7 @@ func (u *taskUsecase) UpdateStatus(ctx context.Context, userID int, id int, stat
 		return domain.Task{}, fmt.Errorf("find task: %w", err)
 	}
 
-	task, st, err := PrepareUpdateTaskStatus(task, status)
+	task, event, err := task.ChangeStatus(status)
 	if err != nil {
 		return domain.Task{}, err
 	}
@@ -158,12 +154,7 @@ func (u *taskUsecase) UpdateStatus(ctx context.Context, userID int, id int, stat
 	if err != nil {
 		return domain.Task{}, fmt.Errorf("save task: %w", err)
 	}
-
-	event, err := EventTaskStatusUpdated(task.User(), task, st)
-	if err != nil {
-		return domain.Task{}, err
-	}
-	if err := saveEvents(ctx, tx, u.activities, []Event{event}); err != nil {
+	if err := saveEvents(ctx, tx, u.activities, []domain.Activity{event}); err != nil {
 		return domain.Task{}, err
 	}
 
@@ -181,24 +172,34 @@ func (u *taskUsecase) Delete(ctx context.Context, userID int, id int) error {
 	}
 	defer tx.Rollback() //nolint:errcheck // rollback errors after Commit are expected
 
-	user, err := u.users.FindByID(ctx, tx, userID)
+	task, err := u.tasks.FindByID(ctx, tx, userID, id)
 	if err != nil {
-		return fmt.Errorf("find user: %w", err)
+		if errors.Is(err, ErrNotFound) {
+			if err := tx.Commit(); err != nil {
+				return fmt.Errorf("commit transaction: %w", err)
+			}
+			return nil
+		}
+		return fmt.Errorf("find task: %w", err)
 	}
 
 	ok, err := u.tasks.Delete(ctx, tx, userID, id)
 	if err != nil {
 		return fmt.Errorf("delete task: %w", err)
 	}
+	if !ok {
+		if err := tx.Commit(); err != nil {
+			return fmt.Errorf("commit transaction: %w", err)
+		}
+		return nil
+	}
 
-	if ok {
-		event, err := EventTaskDeleted(&user, id)
-		if err != nil {
-			return err
-		}
-		if err := saveEvents(ctx, tx, u.activities, []Event{event}); err != nil {
-			return err
-		}
+	event, err := task.DeletedActivity()
+	if err != nil {
+		return err
+	}
+	if err := saveEvents(ctx, tx, u.activities, []domain.Activity{event}); err != nil {
+		return err
 	}
 
 	if err := tx.Commit(); err != nil {

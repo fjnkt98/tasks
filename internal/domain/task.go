@@ -3,6 +3,7 @@ package domain
 import (
 	"fmt"
 	"strings"
+	"time"
 )
 
 type TaskStatus string
@@ -67,6 +68,74 @@ func (t Task) WithStatus(status TaskStatus) (Task, error) {
 	}
 	t.status = status
 	return t, nil
+}
+
+func (t Task) ChangeTitle(title string) (Task, Activity, error) {
+	next, err := t.WithTitle(title)
+	if err != nil {
+		return Task{}, Activity{}, err
+	}
+	event, err := next.TitleUpdatedActivity()
+	if err != nil {
+		return Task{}, Activity{}, err
+	}
+	return next, event, nil
+}
+
+func (t Task) ChangeStatus(status string) (Task, Activity, error) {
+	st, err := ParseTaskStatus(status)
+	if err != nil {
+		return Task{}, Activity{}, err
+	}
+	next, err := t.WithStatus(st)
+	if err != nil {
+		return Task{}, Activity{}, err
+	}
+	event, err := next.StatusUpdatedActivity()
+	if err != nil {
+		return Task{}, Activity{}, err
+	}
+	return next, event, nil
+}
+
+func (t Task) AddedActivity() (Activity, error) {
+	return NewActivity(
+		t.user,
+		ActivityKindTask,
+		fmt.Sprintf("add task %d, title: %q", t.id, t.title),
+		time.Time{},
+	)
+}
+
+func (t Task) TitleUpdatedActivity() (Activity, error) {
+	return NewActivity(
+		t.user,
+		ActivityKindTask,
+		fmt.Sprintf("edit task %d, title: %q", t.id, t.title),
+		time.Time{},
+	)
+}
+
+func (t Task) StatusUpdatedActivity() (Activity, error) {
+	action := "done"
+	if t.status == TaskStatusCreated {
+		action = "undone"
+	}
+	return NewActivity(
+		t.user,
+		ActivityKindTask,
+		fmt.Sprintf("%s task %d, %q", action, t.id, t.title),
+		time.Time{},
+	)
+}
+
+func (t Task) DeletedActivity() (Activity, error) {
+	return NewActivity(
+		t.user,
+		ActivityKindTask,
+		fmt.Sprintf("delete task %d", t.id),
+		time.Time{},
+	)
 }
 
 func (t Task) IsDone() bool {

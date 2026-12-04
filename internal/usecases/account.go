@@ -118,11 +118,11 @@ func (u *accountUsecase) Signin(ctx context.Context, username string, password s
 		return "", fmt.Errorf("save session: %w", err)
 	}
 
-	event, err := EventSignin(&user)
+	event, err := user.SignInActivity()
 	if err != nil {
 		return "", err
 	}
-	if err := saveEvents(ctx, tx, u.activities, []Event{event}); err != nil {
+	if err := saveEvents(ctx, tx, u.activities, []domain.Activity{event}); err != nil {
 		return "", err
 	}
 
@@ -188,11 +188,11 @@ func (u *accountUsecase) ChangePassword(ctx context.Context, userID int, passwor
 		return fmt.Errorf("delete session by user id: %w", err)
 	}
 
-	event, err := EventChangePassword(&user)
+	event, err := user.PasswordChangedActivity()
 	if err != nil {
 		return err
 	}
-	if err := saveEvents(ctx, tx, u.activities, []Event{event}); err != nil {
+	if err := saveEvents(ctx, tx, u.activities, []domain.Activity{event}); err != nil {
 		return err
 	}
 
@@ -224,11 +224,11 @@ func (u *accountUsecase) Signout(ctx context.Context, token string) error {
 	}
 
 	if ok {
-		event, err := EventSignout(session.User())
+		event, err := session.User().SignOutActivity()
 		if err != nil {
 			return err
 		}
-		if err := saveEvents(ctx, tx, u.activities, []Event{event}); err != nil {
+		if err := saveEvents(ctx, tx, u.activities, []domain.Activity{event}); err != nil {
 			return err
 		}
 	}

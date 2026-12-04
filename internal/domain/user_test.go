@@ -1,6 +1,7 @@
 package domain_test
 
 import (
+	"fmt"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -142,17 +143,25 @@ func TestUserRoles(t *testing.T) {
 			name: "ok: 役割を付与すると HasRole が真になる",
 			run: func(t *testing.T) {
 				t.Helper()
-				got := user.GrantRole(domain.RoleAdmin)
+				got, events, err := user.GrantRole(domain.RoleAdmin)
+				require.NoError(t, err)
+				require.Len(t, events, 1)
 				assert.True(t, got.HasRole(domain.RoleAdmin))
 				assert.Equal(t, []domain.Role{domain.RoleAdmin}, got.Roles())
 				assert.False(t, user.HasRole(domain.RoleAdmin))
+				assert.Equal(t, domain.ActivityKindAccount, events[0].Kind())
+				assert.Equal(t, fmt.Sprintf("grant role: %q", domain.RoleAdmin), events[0].Message())
 			},
 		},
 		{
 			name: "ok: 同じ役割を再度付与しても重複しない",
 			run: func(t *testing.T) {
 				t.Helper()
-				got := user.GrantRole(domain.RoleAdmin).GrantRole(domain.RoleAdmin)
+				got, _, err := user.GrantRole(domain.RoleAdmin)
+				require.NoError(t, err)
+				got, events, err := got.GrantRole(domain.RoleAdmin)
+				require.NoError(t, err)
+				require.Len(t, events, 1)
 				assert.Equal(t, []domain.Role{domain.RoleAdmin}, got.Roles())
 			},
 		},
@@ -160,16 +169,23 @@ func TestUserRoles(t *testing.T) {
 			name: "ok: 役割を剥奪すると HasRole が偽になる",
 			run: func(t *testing.T) {
 				t.Helper()
-				got := user.GrantRole(domain.RoleAdmin).RevokeRole(domain.RoleAdmin)
+				got, _, err := user.GrantRole(domain.RoleAdmin)
+				require.NoError(t, err)
+				got, events, err := got.RevokeRole(domain.RoleAdmin)
+				require.NoError(t, err)
+				require.Len(t, events, 1)
 				assert.False(t, got.HasRole(domain.RoleAdmin))
 				assert.Empty(t, got.Roles())
+				assert.Equal(t, fmt.Sprintf("revoke role: %q", domain.RoleAdmin), events[0].Message())
 			},
 		},
 		{
 			name: "ok: 持っていない役割を剥奪しても変化しない",
 			run: func(t *testing.T) {
 				t.Helper()
-				got := user.RevokeRole(domain.RoleAdmin)
+				got, events, err := user.RevokeRole(domain.RoleAdmin)
+				require.NoError(t, err)
+				assert.Empty(t, events)
 				assert.Empty(t, got.Roles())
 			},
 		},
@@ -177,7 +193,8 @@ func TestUserRoles(t *testing.T) {
 			name: "ok: Roles の戻り値を書き換えても元のユーザーは変わらない",
 			run: func(t *testing.T) {
 				t.Helper()
-				got := user.GrantRole(domain.RoleAdmin)
+				got, _, err := user.GrantRole(domain.RoleAdmin)
+				require.NoError(t, err)
 				roles := got.Roles()
 				roles[0] = domain.Role("mutated")
 				assert.Equal(t, []domain.Role{domain.RoleAdmin}, got.Roles())

@@ -71,7 +71,10 @@ func (u *adminUsecase) Setup(ctx context.Context, username, password string) err
 		}
 	}
 
-	admin = admin.GrantRole(role)
+	admin, _, err = admin.GrantRole(role)
+	if err != nil {
+		return err
+	}
 	admin, err = u.accounts.Save(ctx, tx, admin)
 	if err != nil {
 		return fmt.Errorf("save admin: %w", err)
