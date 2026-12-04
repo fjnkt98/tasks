@@ -164,8 +164,6 @@ func (u *accountUsecase) ChangePassword(ctx context.Context, userID int, passwor
 	}
 	defer tx.Rollback() //nolint:errcheck // rollback errors after Commit are expected
 
-	// Reload inside the tx so Save does not clobber concurrent role changes
-	// with the snapshot taken before bcrypt.
 	user, err = u.users.FindByID(ctx, tx, userID)
 	if err != nil {
 		if errors.Is(err, ErrNotFound) {

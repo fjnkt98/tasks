@@ -35,7 +35,7 @@ dir = "infrastructure/terraform"
 run = ["terraform fmt"]
 
 [tasks."lint:go"]
-run = ["go mod tidy -diff", "golangci-lint run"]
+run = ["go mod tidy -diff", "go run ./tools/nodoccomments .", "golangci-lint run"]
 
 [tasks."lint:action"]
 run = ["actionlint", "pinact run --check"]

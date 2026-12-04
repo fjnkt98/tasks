@@ -1,5 +1,5 @@
 # App
-FROM golang:1.27.4-trixie@sha256:f18c3d73a184fb0582828510722e723b63a93f7188d11dd223d9be6f6880e65d AS stage
+FROM golang:1.27.4-trixie@sha256:430985542100b871e108ccc00e8dcc5eef08ca14ee5825e98ebf563d8ffec4ee AS stage
 
 ARG TARGETARCH
 
@@ -24,7 +24,7 @@ FROM litestream/litestream:0.5.18-scratch@sha256:0ba1cdbb2d0be8876e27b1e646dc031
 FROM sqldef/sqlite3def:3.11.30@sha256:87110de34d00e9bb7d607656f4bd0afe27890696755a721a5037c079ff86c6c7 AS sqldef
 
 # Main
-FROM debian:trixie-20261104-slim@sha256:a72b4433de1cf7d6bae0c4cee74d0547f58601a643b3375f070c51600d63b6b2
+FROM debian:trixie-20261123-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0
 
 WORKDIR /app
 

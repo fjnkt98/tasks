@@ -71,7 +71,6 @@ func TestAdminUserShow(t *testing.T) {
 			memberID := userID(t, e.db, "member")
 			require.Equal(t, 1, activityCount(t, e.db, memberID, "account", tt.wantActivityMsg))
 
-			// New jar/client as admin on same DB/handler.
 			setupAdmin(t, e, "admin", "password")
 			res := signin(t, e, "admin", "password")
 			discard(t, res.Body)

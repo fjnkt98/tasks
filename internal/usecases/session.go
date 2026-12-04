@@ -10,7 +10,6 @@ import (
 	"github.com/fjnkt98/tasks/internal/domain"
 )
 
-// CurrentSession is the authenticated principal for a request (not the persisted domain.Session).
 type CurrentSession struct {
 	UserID   int
 	UserName string
