@@ -2,6 +2,7 @@ package domain
 
 import "time"
 
+//nolint:recvcheck // value receivers for reads; pointer receiver for SetExpiresAt
 type Session struct {
 	user      *User
 	token     string
@@ -30,7 +31,6 @@ func (s Session) Expired(now time.Time) bool {
 	return !s.expiresAt.After(now)
 }
 
-func (s Session) WithExpiresAt(expiresAt time.Time) Session {
+func (s *Session) SetExpiresAt(expiresAt time.Time) {
 	s.expiresAt = expiresAt
-	return s
 }

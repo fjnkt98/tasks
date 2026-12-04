@@ -65,14 +65,12 @@ func (u *adminUsecase) Setup(ctx context.Context, username, password string) err
 			return err
 		}
 	} else {
-		admin, err = admin.WithDigest(string(digest))
-		if err != nil {
+		if err := admin.ChangePassword(string(digest)); err != nil {
 			return err
 		}
 	}
 
-	admin, err = admin.GrantRole(role)
-	if err != nil {
+	if err := admin.GrantRole(role); err != nil {
 		return err
 	}
 	admin, err = u.accounts.Save(ctx, tx, admin)

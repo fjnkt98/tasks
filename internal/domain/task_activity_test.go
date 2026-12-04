@@ -10,12 +10,10 @@ import (
 	"github.com/fjnkt98/tasks/internal/domain"
 )
 
-func TestTaskChangeTitle(t *testing.T) {
+func TestTaskChangeTitleActivity(t *testing.T) {
 	t.Parallel()
 
 	user, err := domain.NewUser(1, "alice", "digest")
-	require.NoError(t, err)
-	task, err := domain.NewTask(3, &user, "old", domain.TaskStatusCreated)
 	require.NoError(t, err)
 
 	tests := []struct {
@@ -44,34 +42,34 @@ func TestTaskChangeTitle(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			got, err := task.ChangeTitle(tt.title)
+			task, err := domain.NewTask(3, &user, "old", domain.TaskStatusCreated)
+			require.NoError(t, err)
+
+			err = task.ChangeTitle(tt.title)
 			if tt.wantErr != nil {
 				require.ErrorIs(t, err, tt.wantErr)
 				assert.Empty(t, task.Activities())
 				return
 			}
 			require.NoError(t, err)
-			assert.Equal(t, tt.wantTitle, got.Title())
-			require.Len(t, got.Activities(), 1)
-			assert.Equal(t, domain.ActivityKindTask, got.Activities()[0].Kind())
-			assert.Equal(t, tt.wantMessage, got.Activities()[0].Message())
-			assert.Equal(t, user.ID(), got.Activities()[0].User().ID())
-			assert.Empty(t, task.Activities())
+			assert.Equal(t, tt.wantTitle, task.Title())
+			require.Len(t, task.Activities(), 1)
+			assert.Equal(t, domain.ActivityKindTask, task.Activities()[0].Kind())
+			assert.Equal(t, tt.wantMessage, task.Activities()[0].Message())
+			assert.Equal(t, user.ID(), task.Activities()[0].User().ID())
 		})
 	}
 }
 
-func TestTaskChangeStatus(t *testing.T) {
+func TestTaskChangeStatusActivity(t *testing.T) {
 	t.Parallel()
 
 	user, err := domain.NewUser(1, "alice", "digest")
 	require.NoError(t, err)
-	created, err := domain.NewTask(5, &user, "work", domain.TaskStatusCreated)
-	require.NoError(t, err)
 
 	tests := []struct {
 		name        string
-		task        domain.Task
+		initial     domain.TaskStatus
 		status      string
 		wantStatus  domain.TaskStatus
 		wantMessage string
@@ -79,7 +77,7 @@ func TestTaskChangeStatus(t *testing.T) {
 	}{
 		{
 			name:        "ok: createdからdoneへ遷移するとdoneイベントになる",
-			task:        created,
+			initial:     domain.TaskStatusCreated,
 			status:      "done",
 			wantStatus:  domain.TaskStatusDone,
 			wantMessage: `done task 5, "work"`,
@@ -87,7 +85,7 @@ func TestTaskChangeStatus(t *testing.T) {
 		},
 		{
 			name:        "ok: doneからcreatedへ戻すとundoneイベントになる",
-			task:        mustTaskStatus(t, created, domain.TaskStatusDone),
+			initial:     domain.TaskStatusDone,
 			status:      "created",
 			wantStatus:  domain.TaskStatusCreated,
 			wantMessage: `undone task 5, "work"`,
@@ -95,7 +93,7 @@ func TestTaskChangeStatus(t *testing.T) {
 		},
 		{
 			name:        "ng: 不正なステータスはエラーになる",
-			task:        created,
+			initial:     domain.TaskStatusCreated,
 			status:      "archived",
 			wantStatus:  "",
 			wantMessage: "",
@@ -106,16 +104,20 @@ func TestTaskChangeStatus(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			got, err := tt.task.ChangeStatus(tt.status)
+			task, err := domain.NewTask(5, &user, "work", tt.initial)
+			require.NoError(t, err)
+
+			err = task.ChangeStatus(tt.status)
 			if tt.wantErr != nil {
 				require.ErrorIs(t, err, tt.wantErr)
+				assert.Empty(t, task.Activities())
 				return
 			}
 			require.NoError(t, err)
-			assert.Equal(t, tt.wantStatus, got.Status())
-			require.Len(t, got.Activities(), 1)
-			assert.Equal(t, domain.ActivityKindTask, got.Activities()[0].Kind())
-			assert.Equal(t, tt.wantMessage, got.Activities()[0].Message())
+			assert.Equal(t, tt.wantStatus, task.Status())
+			require.Len(t, task.Activities(), 1)
+			assert.Equal(t, domain.ActivityKindTask, task.Activities()[0].Kind())
+			assert.Equal(t, tt.wantMessage, task.Activities()[0].Message())
 		})
 	}
 }
@@ -125,17 +127,15 @@ func TestTaskRecordAddedAndDeleted(t *testing.T) {
 
 	user, err := domain.NewUser(1, "alice", "digest")
 	require.NoError(t, err)
-	task, err := domain.NewTask(7, &user, "buy milk", domain.TaskStatusCreated)
-	require.NoError(t, err)
 
 	tests := []struct {
 		name        string
-		run         func(t *testing.T) (domain.Task, error)
+		run         func(t *testing.T, task *domain.Task) error
 		wantMessage string
 	}{
 		{
 			name: "ok: 追加イベントのメッセージはタスクIDとタイトルを含む",
-			run: func(t *testing.T) (domain.Task, error) {
+			run: func(t *testing.T, task *domain.Task) error {
 				t.Helper()
 				return task.RecordAdded()
 			},
@@ -143,7 +143,7 @@ func TestTaskRecordAddedAndDeleted(t *testing.T) {
 		},
 		{
 			name: "ok: 削除イベントのメッセージはタスクIDを含む",
-			run: func(t *testing.T) (domain.Task, error) {
+			run: func(t *testing.T, task *domain.Task) error {
 				t.Helper()
 				return task.RecordDeleted()
 			},
@@ -154,12 +154,13 @@ func TestTaskRecordAddedAndDeleted(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			got, err := tt.run(t)
+			task, err := domain.NewTask(7, &user, "buy milk", domain.TaskStatusCreated)
 			require.NoError(t, err)
-			require.Len(t, got.Activities(), 1)
-			assert.Equal(t, domain.ActivityKindTask, got.Activities()[0].Kind())
-			assert.Equal(t, tt.wantMessage, got.Activities()[0].Message())
-			assert.Equal(t, user.ID(), got.Activities()[0].User().ID())
+			require.NoError(t, tt.run(t, &task))
+			require.Len(t, task.Activities(), 1)
+			assert.Equal(t, domain.ActivityKindTask, task.Activities()[0].Kind())
+			assert.Equal(t, tt.wantMessage, task.Activities()[0].Message())
+			assert.Equal(t, user.ID(), task.Activities()[0].User().ID())
 		})
 	}
 }
@@ -180,28 +181,18 @@ func TestTaskActivitiesAccumulate(t *testing.T) {
 			name: "ok: メソッド連鎖でイベントが蓄積される",
 			run: func(t *testing.T) {
 				t.Helper()
-				got, err := task.RecordAdded()
-				require.NoError(t, err)
-				got, err = got.ChangeTitle("y")
-				require.NoError(t, err)
-				require.Len(t, got.Activities(), 2)
-				assert.Equal(t, fmt.Sprintf("add task %d, title: %q", task.ID(), task.Title()), got.Activities()[0].Message())
-				assert.Equal(t, `edit task 9, title: "y"`, got.Activities()[1].Message())
+				require.NoError(t, task.RecordAdded())
+				require.NoError(t, task.ChangeTitle("y"))
+				require.Len(t, task.Activities(), 2)
+				assert.Equal(t, fmt.Sprintf("add task %d, title: %q", 9, "x"), task.Activities()[0].Message())
+				assert.Equal(t, `edit task 9, title: "y"`, task.Activities()[1].Message())
 			},
 		},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
 			tt.run(t)
 		})
 	}
-}
-
-func mustTaskStatus(t *testing.T, task domain.Task, status domain.TaskStatus) domain.Task {
-	t.Helper()
-	got, err := task.WithStatus(status)
-	require.NoError(t, err)
-	return got
 }

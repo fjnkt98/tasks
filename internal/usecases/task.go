@@ -87,8 +87,7 @@ func (u *taskUsecase) Add(ctx context.Context, userID int, title string) (domain
 	if err != nil {
 		return domain.Task{}, fmt.Errorf("save task: %w", err)
 	}
-	task, err = task.RecordAdded()
-	if err != nil {
+	if err := task.RecordAdded(); err != nil {
 		return domain.Task{}, err
 	}
 	if err := saveEvents(ctx, tx, u.activities, task.Activities()); err != nil {
@@ -114,8 +113,7 @@ func (u *taskUsecase) UpdateTitle(ctx context.Context, userID int, id int, title
 		return domain.Task{}, fmt.Errorf("find task: %w", err)
 	}
 
-	task, err = task.ChangeTitle(title)
-	if err != nil {
+	if err := task.ChangeTitle(title); err != nil {
 		return domain.Task{}, err
 	}
 	if _, err := u.tasks.Save(ctx, tx, task); err != nil {
@@ -144,8 +142,7 @@ func (u *taskUsecase) UpdateStatus(ctx context.Context, userID int, id int, stat
 		return domain.Task{}, fmt.Errorf("find task: %w", err)
 	}
 
-	task, err = task.ChangeStatus(status)
-	if err != nil {
+	if err := task.ChangeStatus(status); err != nil {
 		return domain.Task{}, err
 	}
 	if _, err := u.tasks.Save(ctx, tx, task); err != nil {
@@ -180,8 +177,7 @@ func (u *taskUsecase) Delete(ctx context.Context, userID int, id int) error {
 		return fmt.Errorf("find task: %w", err)
 	}
 
-	task, err = task.RecordDeleted()
-	if err != nil {
+	if err := task.RecordDeleted(); err != nil {
 		return err
 	}
 

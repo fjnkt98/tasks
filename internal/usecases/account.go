@@ -109,8 +109,7 @@ func (u *accountUsecase) Signin(ctx context.Context, username string, password s
 	}
 	defer tx.Rollback() //nolint:errcheck // rollback errors after Commit are expected
 
-	user, err = user.SignIn()
-	if err != nil {
+	if err := user.SignIn(); err != nil {
 		return "", err
 	}
 
@@ -176,8 +175,7 @@ func (u *accountUsecase) ChangePassword(ctx context.Context, userID int, passwor
 		return fmt.Errorf("find user by id: %w", err)
 	}
 
-	user, err = user.ChangePassword(string(digest))
-	if err != nil {
+	if err := user.ChangePassword(string(digest)); err != nil {
 		return err
 	}
 	if _, err := u.users.Save(ctx, tx, user); err != nil {
@@ -219,8 +217,8 @@ func (u *accountUsecase) Signout(ctx context.Context, token string) error {
 	}
 
 	if ok {
-		user, err := session.User().SignOut()
-		if err != nil {
+		user := session.User()
+		if err := user.SignOut(); err != nil {
 			return err
 		}
 		if err := saveEvents(ctx, tx, u.activities, user.Activities()); err != nil {
