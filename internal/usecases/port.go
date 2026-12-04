@@ -26,7 +26,8 @@ var _ DBTX = &sql.DB{}
 var _ DBTX = &sql.Tx{}
 
 type TaskRepository interface {
-	Save(ctx context.Context, db DBTX, task domain.Task) (domain.Task, error)
+	New(ctx context.Context, db DBTX, task domain.Task) (domain.Task, error)
+	Save(ctx context.Context, db DBTX, task domain.Task) error
 	FindByID(ctx context.Context, db DBTX, userID int, id int) (domain.Task, error)
 	List(ctx context.Context, db DBTX, userID int, limit int, offset int) ([]domain.Task, error)
 	ListByStatus(ctx context.Context, db DBTX, userID int, status domain.TaskStatus, limit int, offset int) ([]domain.Task, error)
@@ -36,7 +37,8 @@ type TaskRepository interface {
 }
 
 type UserRepository interface {
-	Save(ctx context.Context, db DBTX, user domain.User) (domain.User, error)
+	New(ctx context.Context, db DBTX, user domain.User) (domain.User, error)
+	Save(ctx context.Context, db DBTX, user domain.User) error
 	FindByID(ctx context.Context, db DBTX, id int) (domain.User, error)
 	FindByName(ctx context.Context, db DBTX, name string) (domain.User, error)
 	List(ctx context.Context, db DBTX, limit int, offset int) ([]domain.User, error)
@@ -45,7 +47,8 @@ type UserRepository interface {
 }
 
 type SessionRepository interface {
-	Save(ctx context.Context, db DBTX, session domain.Session) (domain.Session, error)
+	New(ctx context.Context, db DBTX, session domain.Session) error
+	Save(ctx context.Context, db DBTX, session domain.Session) error
 	FindByToken(ctx context.Context, db DBTX, token string) (domain.Session, error)
 	DeleteByToken(ctx context.Context, db DBTX, token string) (bool, error)
 	DeleteByUserID(ctx context.Context, db DBTX, userID int) (bool, error)

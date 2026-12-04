@@ -30,34 +30,47 @@ func (r *taskRepository) buildTask(id int, user *domain.User, title, status stri
 	return domain.NewTask(id, user, title, st)
 }
 
-func (r *taskRepository) Save(ctx context.Context, db usecases.DBTX, task domain.Task) (domain.Task, error) {
+func (r *taskRepository) New(ctx context.Context, db usecases.DBTX, task domain.Task) (domain.Task, error) {
 	user := task.User()
 	if user == nil {
 		return domain.Task{}, fmt.Errorf("task user is required")
 	}
-
-	if task.IsNew() {
-		q := "INSERT INTO tasks (user_id, title, status) VALUES (?, ?, ?) RETURNING id, title, status"
-		row := db.QueryRowContext(ctx, q, user.ID(), task.Title(), string(task.Status()))
-		var id int
-		var title, status string
-		if err := row.Scan(&id, &title, &status); err != nil {
-			return domain.Task{}, fmt.Errorf("execute: %w", err)
-		}
-		return r.buildTask(id, user, title, status)
+	if !task.IsNew() {
+		return domain.Task{}, fmt.Errorf("new requires an unsaved task")
 	}
 
-	q := "UPDATE tasks SET title = ?, status = ?, updated_at = UNIXEPOCH() WHERE user_id = ? AND id = ? RETURNING id, title, status"
-	row := db.QueryRowContext(ctx, q, task.Title(), string(task.Status()), user.ID(), task.ID())
+	q := "INSERT INTO tasks (user_id, title, status) VALUES (?, ?, ?) RETURNING id, title, status"
+	row := db.QueryRowContext(ctx, q, user.ID(), task.Title(), string(task.Status()))
 	var id int
 	var title, status string
 	if err := row.Scan(&id, &title, &status); err != nil {
-		if errors.Is(err, sql.ErrNoRows) {
-			return domain.Task{}, usecases.ErrNotFound
-		}
 		return domain.Task{}, fmt.Errorf("execute: %w", err)
 	}
 	return r.buildTask(id, user, title, status)
+}
+
+func (r *taskRepository) Save(ctx context.Context, db usecases.DBTX, task domain.Task) error {
+	user := task.User()
+	if user == nil {
+		return fmt.Errorf("task user is required")
+	}
+	if task.IsNew() {
+		return fmt.Errorf("save requires a persisted task")
+	}
+
+	q := "UPDATE tasks SET title = ?, status = ?, updated_at = UNIXEPOCH() WHERE user_id = ? AND id = ?"
+	result, err := db.ExecContext(ctx, q, task.Title(), string(task.Status()), user.ID(), task.ID())
+	if err != nil {
+		return fmt.Errorf("execute: %w", err)
+	}
+	count, err := result.RowsAffected()
+	if err != nil {
+		return fmt.Errorf("rows affected: %w", err)
+	}
+	if count == 0 {
+		return usecases.ErrNotFound
+	}
+	return nil
 }
 
 func (r *taskRepository) FindByID(ctx context.Context, db usecases.DBTX, userID int, id int) (domain.Task, error) {

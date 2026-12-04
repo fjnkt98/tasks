@@ -16,7 +16,7 @@ Dependency direction is inward: `controllers → usecases → domain`, and `repo
 cmd/tasks/                 # process entrypoint (calls apps)
 internal/
   domain/                  # pure, immutable value objects (no I/O)
-  usecases/                # orchestration + repository ports (Save domain objects)
+  usecases/                # orchestration + repository ports (New/Save domain objects)
   repositories/            # SQLite implementations of usecase ports
   apps/                    # composition root (wires repositories + usecases + controllers)
   controllers/             # HTTP controllers (request/response only)
@@ -26,7 +26,7 @@ internal/
 e2e/                       # HTTP+DB end-to-end tests
 ```
 
-Domain object fields stay unexported. Mutating behavior uses pointer-receiver methods that update the object in place and append domain events when applicable (for example `ChangeTitle`, `GrantRole`). Do not add silent setters such as `WithTitle` that change state without recording activities. Repository ports accept/return domain objects (`Save`, `Find*`). Do not import `controllers`, `views`, or `repositories` from `domain` or `usecases` (except that `repositories` implements `usecases` ports). Only `apps` composes them.
+Domain object fields stay unexported. Mutating behavior uses pointer-receiver methods that update the object in place and append domain events when applicable (for example `ChangeTitle`, `GrantRole`). Do not add silent setters such as `WithTitle` that change state without recording activities. Repository ports use `New` (insert; returns the persisted object when DB assigns identity) and `Save` (update existing; error only), plus `Find*` readers. Do not import `controllers`, `views`, or `repositories` from `domain` or `usecases` (except that `repositories` implements `usecases` ports). Only `apps` composes them.
 
 Import direction is enforced by `depguard` in `.golangci.yml` (run via `mise run lint:go` / CI). Reverse or sideways dependencies between these packages fail lint. `domain` is also forbidden from importing I/O packages (`database/sql`, `net/*`, `os/*`, `log/*`, drivers, etc.).
 

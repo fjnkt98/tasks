@@ -83,9 +83,9 @@ func (u *taskUsecase) Add(ctx context.Context, userID int, title string) (domain
 	if err != nil {
 		return domain.Task{}, err
 	}
-	task, err = u.tasks.Save(ctx, tx, task)
+	task, err = u.tasks.New(ctx, tx, task)
 	if err != nil {
-		return domain.Task{}, fmt.Errorf("save task: %w", err)
+		return domain.Task{}, fmt.Errorf("new task: %w", err)
 	}
 	if err := task.RecordAdded(); err != nil {
 		return domain.Task{}, err
@@ -116,7 +116,7 @@ func (u *taskUsecase) UpdateTitle(ctx context.Context, userID int, id int, title
 	if err := task.ChangeTitle(title); err != nil {
 		return domain.Task{}, err
 	}
-	if _, err := u.tasks.Save(ctx, tx, task); err != nil {
+	if err := u.tasks.Save(ctx, tx, task); err != nil {
 		return domain.Task{}, fmt.Errorf("save task: %w", err)
 	}
 	if err := saveEvents(ctx, tx, u.activities, task.Activities()); err != nil {
@@ -145,7 +145,7 @@ func (u *taskUsecase) UpdateStatus(ctx context.Context, userID int, id int, stat
 	if err := task.ChangeStatus(status); err != nil {
 		return domain.Task{}, err
 	}
-	if _, err := u.tasks.Save(ctx, tx, task); err != nil {
+	if err := u.tasks.Save(ctx, tx, task); err != nil {
 		return domain.Task{}, fmt.Errorf("save task: %w", err)
 	}
 	if err := saveEvents(ctx, tx, u.activities, task.Activities()); err != nil {

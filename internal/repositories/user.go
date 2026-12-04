@@ -62,34 +62,47 @@ func (r *userRepository) hydrate(ctx context.Context, db usecases.DBTX, id int, 
 	return domain.NewUser(id, name, digest, roles...)
 }
 
-func (r *userRepository) Save(ctx context.Context, db usecases.DBTX, user domain.User) (domain.User, error) {
+func (r *userRepository) New(ctx context.Context, db usecases.DBTX, user domain.User) (domain.User, error) {
+	if !user.IsNew() {
+		return domain.User{}, fmt.Errorf("new requires an unsaved user")
+	}
+
+	q := "INSERT INTO users (name, digest) VALUES (?, ?) RETURNING id, name, digest"
+	row := db.QueryRowContext(ctx, q, user.Name(), user.Digest())
 	var id int
 	var name, digest string
-
-	if user.IsNew() {
-		q := "INSERT INTO users (name, digest) VALUES (?, ?) RETURNING id, name, digest"
-		row := db.QueryRowContext(ctx, q, user.Name(), user.Digest())
-		if err := row.Scan(&id, &name, &digest); err != nil {
-			if isUniqueConstraintError(err) {
-				return domain.User{}, usecases.ErrUniqueConstraint
-			}
-			return domain.User{}, fmt.Errorf("execute: %w", err)
+	if err := row.Scan(&id, &name, &digest); err != nil {
+		if isUniqueConstraintError(err) {
+			return domain.User{}, usecases.ErrUniqueConstraint
 		}
-	} else {
-		q := "UPDATE users SET digest = ?, updated_at = UNIXEPOCH() WHERE id = ? RETURNING id, name, digest"
-		row := db.QueryRowContext(ctx, q, user.Digest(), user.ID())
-		if err := row.Scan(&id, &name, &digest); err != nil {
-			if errors.Is(err, sql.ErrNoRows) {
-				return domain.User{}, usecases.ErrNotFound
-			}
-			return domain.User{}, fmt.Errorf("execute: %w", err)
-		}
+		return domain.User{}, fmt.Errorf("execute: %w", err)
 	}
 
 	if err := r.saveRoles(ctx, db, id, user.Roles()); err != nil {
 		return domain.User{}, err
 	}
 	return domain.NewUser(id, name, digest, user.Roles()...)
+}
+
+func (r *userRepository) Save(ctx context.Context, db usecases.DBTX, user domain.User) error {
+	if user.IsNew() {
+		return fmt.Errorf("save requires a persisted user")
+	}
+
+	q := "UPDATE users SET digest = ?, updated_at = UNIXEPOCH() WHERE id = ?"
+	result, err := db.ExecContext(ctx, q, user.Digest(), user.ID())
+	if err != nil {
+		return fmt.Errorf("execute: %w", err)
+	}
+	count, err := result.RowsAffected()
+	if err != nil {
+		return fmt.Errorf("rows affected: %w", err)
+	}
+	if count == 0 {
+		return usecases.ErrNotFound
+	}
+
+	return r.saveRoles(ctx, db, user.ID(), user.Roles())
 }
 
 func (r *userRepository) FindByID(ctx context.Context, db usecases.DBTX, id int) (domain.User, error) {

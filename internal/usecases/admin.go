@@ -73,9 +73,15 @@ func (u *adminUsecase) Setup(ctx context.Context, username, password string) err
 	if err := admin.GrantRole(role); err != nil {
 		return err
 	}
-	admin, err = u.accounts.Save(ctx, tx, admin)
-	if err != nil {
-		return fmt.Errorf("save admin: %w", err)
+	if admin.IsNew() {
+		admin, err = u.accounts.New(ctx, tx, admin)
+		if err != nil {
+			return fmt.Errorf("new admin: %w", err)
+		}
+	} else {
+		if err := u.accounts.Save(ctx, tx, admin); err != nil {
+			return fmt.Errorf("save admin: %w", err)
+		}
 	}
 
 	users, err := u.accounts.ListByRole(ctx, tx, role)

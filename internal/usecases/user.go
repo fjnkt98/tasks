@@ -113,7 +113,7 @@ func (u *userUsecase) GrantRole(ctx context.Context, userID int, role string) er
 	if err := user.GrantRole(domain.Role(role)); err != nil {
 		return err
 	}
-	if _, err := u.users.Save(ctx, tx, user); err != nil {
+	if err := u.users.Save(ctx, tx, user); err != nil {
 		return fmt.Errorf("save user: %w", err)
 	}
 	if err := saveEvents(ctx, tx, u.activities, user.Activities()); err != nil {
@@ -142,7 +142,7 @@ func (u *userUsecase) RevokeRole(ctx context.Context, userID int, role string) e
 	if err := user.RevokeRole(domain.Role(role)); err != nil {
 		return err
 	}
-	if _, err := u.users.Save(ctx, tx, user); err != nil {
+	if err := u.users.Save(ctx, tx, user); err != nil {
 		return fmt.Errorf("save user: %w", err)
 	}
 	if err := saveEvents(ctx, tx, u.activities, user.Activities()); err != nil {

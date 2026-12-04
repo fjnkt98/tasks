@@ -71,11 +71,11 @@ func (u *accountUsecase) Signup(ctx context.Context, username string, password s
 	if err != nil {
 		return err
 	}
-	if _, err = u.users.Save(ctx, tx, user); err != nil {
+	if _, err = u.users.New(ctx, tx, user); err != nil {
 		if errors.Is(err, ErrUniqueConstraint) {
 			return ErrUserAlreadyExists
 		}
-		return fmt.Errorf("save user: %w", err)
+		return fmt.Errorf("new user: %w", err)
 	}
 
 	if err := tx.Commit(); err != nil {
@@ -117,9 +117,8 @@ func (u *accountUsecase) Signin(ctx context.Context, username string, password s
 	if err != nil {
 		return "", err
 	}
-	session, err = u.sessions.Save(ctx, tx, session)
-	if err != nil {
-		return "", fmt.Errorf("save session: %w", err)
+	if err := u.sessions.New(ctx, tx, session); err != nil {
+		return "", fmt.Errorf("new session: %w", err)
 	}
 	if err := saveEvents(ctx, tx, u.activities, user.Activities()); err != nil {
 		return "", err
@@ -178,7 +177,7 @@ func (u *accountUsecase) ChangePassword(ctx context.Context, userID int, passwor
 	if err := user.ChangePassword(string(digest)); err != nil {
 		return err
 	}
-	if _, err := u.users.Save(ctx, tx, user); err != nil {
+	if err := u.users.Save(ctx, tx, user); err != nil {
 		return fmt.Errorf("save user: %w", err)
 	}
 
