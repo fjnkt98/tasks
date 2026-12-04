@@ -120,40 +120,31 @@ func allowedComment(text string) bool {
 	}
 
 	body := strings.TrimPrefix(text, "//")
-	if isBuildConstraint(body) {
+	if isLegacySpecialDirective(body) {
 		return true
 	}
-	if isDirective(body) {
-		return true
-	}
-	if strings.HasPrefix(body, "#nosec") {
-		return true
-	}
-	return false
-}
-
-func isBuildConstraint(body string) bool {
-	return strings.HasPrefix(body, "go:build") || strings.HasPrefix(body, " +build ") || body == " +build"
-}
-
-func isDirective(body string) bool {
-	if strings.HasPrefix(body, "line ") || strings.HasPrefix(body, "extern ") || strings.HasPrefix(body, "export ") {
-		return true
-	}
-
-	colon := strings.Index(body, ":")
-	if colon <= 0 || colon+1 >= len(body) {
+	d, ok := ast.ParseDirective(0, text)
+	if !ok {
 		return false
 	}
-	for i := 0; i <= colon+1; i++ {
-		if i == colon {
-			continue
-		}
-		b := body[i]
-		if ('a' <= b && b <= 'z') || ('0' <= b && b <= '9') {
-			continue
-		}
+	switch d.Tool {
+	case "go", "nolint":
+		return true
+	default:
 		return false
 	}
-	return true
+}
+
+func isLegacySpecialDirective(body string) bool {
+	switch {
+	case strings.HasPrefix(body, " +build "),
+		body == " +build",
+		strings.HasPrefix(body, "line "),
+		strings.HasPrefix(body, "extern "),
+		strings.HasPrefix(body, "export "),
+		strings.HasPrefix(body, "#nosec"):
+		return true
+	default:
+		return false
+	}
 }

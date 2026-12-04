@@ -24,6 +24,8 @@ func TestAllowedComment(t *testing.T) {
 		{name: "ng: godoc", text: "// CurrentSession is the authenticated principal.", want: false},
 		{name: "ng: block comment", text: "/* helper note */", want: false},
 		{name: "ng: spaced nolint is not a directive", text: "// nolint:errcheck", want: false},
+		{name: "ng: prose that looks like a directive", text: "//note: remember to reload", want: false},
+		{name: "ng: todo shaped like a directive", text: "//todo: simplify this", want: false},
 	}
 
 	for _, tt := range tests {
