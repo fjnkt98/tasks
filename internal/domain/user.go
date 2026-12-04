@@ -8,10 +8,11 @@ import (
 )
 
 type User struct {
-	id     int
-	name   string
-	digest string
-	roles  []Role
+	id         int
+	name       string
+	digest     string
+	roles      []Role
+	activities []Activity
 }
 
 func NewUser(id int, name, digest string, roles ...Role) (User, error) {
@@ -23,10 +24,11 @@ func NewUser(id int, name, digest string, roles ...Role) (User, error) {
 		return User{}, ErrEmptyDigest
 	}
 	return User{
-		id:     id,
-		name:   name,
-		digest: digest,
-		roles:  slices.Clone(roles),
+		id:         id,
+		name:       name,
+		digest:     digest,
+		roles:      slices.Clone(roles),
+		activities: nil,
 	}, nil
 }
 
@@ -38,6 +40,10 @@ func (u User) Roles() []Role {
 	return slices.Clone(u.roles)
 }
 
+func (u User) Activities() []Activity {
+	return slices.Clone(u.activities)
+}
+
 func (u User) HasRole(role Role) bool {
 	return slices.Contains(u.roles, role)
 }
@@ -47,45 +53,55 @@ func (u User) WithDigest(digest string) (User, error) {
 		return User{}, ErrEmptyDigest
 	}
 	u.digest = digest
+	u.activities = slices.Clone(u.activities)
 	return u, nil
 }
 
-func (u User) GrantRole(role Role) (User, []Activity, error) {
-	if !u.HasRole(role) {
-		u.roles = append(slices.Clone(u.roles), role)
-	}
-	event, err := NewActivity(&u, ActivityKindAccount, fmt.Sprintf("grant role: %q", role), time.Time{})
+func (u User) ChangePassword(digest string) (User, error) {
+	next, err := u.WithDigest(digest)
 	if err != nil {
-		return User{}, nil, err
+		return User{}, err
 	}
-	return u, []Activity{event}, nil
+	return next.recordActivity("change password")
 }
 
-func (u User) RevokeRole(role Role) (User, []Activity, error) {
+func (u User) GrantRole(role Role) (User, error) {
+	if !u.HasRole(role) {
+		u.roles = append(slices.Clone(u.roles), role)
+	} else {
+		u.roles = slices.Clone(u.roles)
+	}
+	u.activities = slices.Clone(u.activities)
+	return u.recordActivity(fmt.Sprintf("grant role: %q", role))
+}
+
+func (u User) RevokeRole(role Role) (User, error) {
 	had := u.HasRole(role)
 	u.roles = slices.DeleteFunc(slices.Clone(u.roles), func(r Role) bool {
 		return r == role
 	})
+	u.activities = slices.Clone(u.activities)
 	if !had {
-		return u, nil, nil
+		return u, nil
 	}
-	event, err := NewActivity(&u, ActivityKindAccount, fmt.Sprintf("revoke role: %q", role), time.Time{})
+	return u.recordActivity(fmt.Sprintf("revoke role: %q", role))
+}
+
+func (u User) SignIn() (User, error) {
+	return u.recordActivity("signin")
+}
+
+func (u User) SignOut() (User, error) {
+	return u.recordActivity("signout")
+}
+
+func (u User) recordActivity(message string) (User, error) {
+	event, err := NewActivity(&u, ActivityKindAccount, message, time.Time{})
 	if err != nil {
-		return User{}, nil, err
+		return User{}, err
 	}
-	return u, []Activity{event}, nil
-}
-
-func (u User) SignInActivity() (Activity, error) {
-	return NewActivity(&u, ActivityKindAccount, "signin", time.Time{})
-}
-
-func (u User) PasswordChangedActivity() (Activity, error) {
-	return NewActivity(&u, ActivityKindAccount, "change password", time.Time{})
-}
-
-func (u User) SignOutActivity() (Activity, error) {
-	return NewActivity(&u, ActivityKindAccount, "signout", time.Time{})
+	u.activities = append(slices.Clone(u.activities), event)
+	return u, nil
 }
 
 func (u User) IsNew() bool {

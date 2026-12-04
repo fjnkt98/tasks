@@ -18,25 +18,27 @@ func TestUserAccountActivities(t *testing.T) {
 
 	tests := []struct {
 		name        string
-		run         func() (domain.Activity, error)
+		run         func() (domain.User, error)
 		wantKind    string
 		wantMessage string
 	}{
 		{
 			name:        "ok: サインインイベントはaccount kindである",
-			run:         user.SignInActivity,
+			run:         user.SignIn,
 			wantKind:    domain.ActivityKindAccount,
 			wantMessage: "signin",
 		},
 		{
-			name:        "ok: パスワード変更イベントのメッセージは固定文言である",
-			run:         user.PasswordChangedActivity,
+			name: "ok: パスワード変更イベントのメッセージは固定文言である",
+			run: func() (domain.User, error) {
+				return user.ChangePassword("new-digest")
+			},
 			wantKind:    domain.ActivityKindAccount,
 			wantMessage: "change password",
 		},
 		{
 			name:        "ok: サインアウトイベントのメッセージは固定文言である",
-			run:         user.SignOutActivity,
+			run:         user.SignOut,
 			wantKind:    domain.ActivityKindAccount,
 			wantMessage: "signout",
 		},
@@ -45,11 +47,13 @@ func TestUserAccountActivities(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			event, err := tt.run()
+			got, err := tt.run()
 			require.NoError(t, err)
-			assert.Equal(t, tt.wantKind, event.Kind())
-			assert.Equal(t, tt.wantMessage, event.Message())
-			assert.Equal(t, user.ID(), event.User().ID())
+			require.Len(t, got.Activities(), 1)
+			assert.Equal(t, tt.wantKind, got.Activities()[0].Kind())
+			assert.Equal(t, tt.wantMessage, got.Activities()[0].Message())
+			assert.Equal(t, user.ID(), got.Activities()[0].User().ID())
+			assert.Empty(t, user.Activities())
 		})
 	}
 }
@@ -59,19 +63,19 @@ func TestUserGrantAndRevokeRoleEvents(t *testing.T) {
 
 	member, err := domain.NewUser(10, "member", "digest")
 	require.NoError(t, err)
-	adminUser, err := domain.NewUser(11, "role-bearer", "digest", domain.RoleAdmin)
+	roleBearer, err := domain.NewUser(11, "role-bearer", "digest", domain.RoleAdmin)
 	require.NoError(t, err)
 
 	tests := []struct {
 		name        string
-		run         func(t *testing.T) (domain.User, []domain.Activity, error)
+		run         func(t *testing.T) (domain.User, error)
 		wantHasRole bool
 		wantEvents  int
 		wantMessage string
 	}{
 		{
-			name: "ok: ロール付与はユーザーを更新しイベントを返す",
-			run: func(t *testing.T) (domain.User, []domain.Activity, error) {
+			name: "ok: ロール付与はユーザーを更新しイベントを蓄積する",
+			run: func(t *testing.T) (domain.User, error) {
 				t.Helper()
 				return member.GrantRole(domain.RoleAdmin)
 			},
@@ -81,9 +85,9 @@ func TestUserGrantAndRevokeRoleEvents(t *testing.T) {
 		},
 		{
 			name: "ok: 保持しているロールを剥奪するとイベントが1件出る",
-			run: func(t *testing.T) (domain.User, []domain.Activity, error) {
+			run: func(t *testing.T) (domain.User, error) {
 				t.Helper()
-				return adminUser.RevokeRole(domain.RoleAdmin)
+				return roleBearer.RevokeRole(domain.RoleAdmin)
 			},
 			wantHasRole: false,
 			wantEvents:  1,
@@ -91,7 +95,7 @@ func TestUserGrantAndRevokeRoleEvents(t *testing.T) {
 		},
 		{
 			name: "ok: 持っていないロールを剥奪してもイベントは出ない",
-			run: func(t *testing.T) (domain.User, []domain.Activity, error) {
+			run: func(t *testing.T) (domain.User, error) {
 				t.Helper()
 				return member.RevokeRole(domain.RoleAdmin)
 			},
@@ -104,13 +108,13 @@ func TestUserGrantAndRevokeRoleEvents(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			got, events, err := tt.run(t)
+			got, err := tt.run(t)
 			require.NoError(t, err)
 			assert.Equal(t, tt.wantHasRole, got.HasRole(domain.RoleAdmin))
-			require.Len(t, events, tt.wantEvents)
+			require.Len(t, got.Activities(), tt.wantEvents)
 			if tt.wantEvents > 0 {
-				assert.Equal(t, domain.ActivityKindAccount, events[0].Kind())
-				assert.Equal(t, tt.wantMessage, events[0].Message())
+				assert.Equal(t, domain.ActivityKindAccount, got.Activities()[0].Kind())
+				assert.Equal(t, tt.wantMessage, got.Activities()[0].Message())
 			}
 		})
 	}

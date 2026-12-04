@@ -71,7 +71,7 @@ func (u *adminUsecase) Setup(ctx context.Context, username, password string) err
 		}
 	}
 
-	admin, _, err = admin.GrantRole(role)
+	admin, err = admin.GrantRole(role)
 	if err != nil {
 		return err
 	}

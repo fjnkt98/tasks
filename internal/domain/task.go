@@ -2,6 +2,7 @@ package domain
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 )
@@ -23,10 +24,11 @@ func ParseTaskStatus(s string) (TaskStatus, error) {
 }
 
 type Task struct {
-	id     int
-	user   *User
-	title  string
-	status TaskStatus
+	id         int
+	user       *User
+	title      string
+	status     TaskStatus
+	activities []Activity
 }
 
 func NewTask(id int, user *User, title string, status TaskStatus) (Task, error) {
@@ -41,10 +43,11 @@ func NewTask(id int, user *User, title string, status TaskStatus) (Task, error) 
 		return Task{}, err
 	}
 	return Task{
-		id:     id,
-		user:   user,
-		title:  title,
-		status: status,
+		id:         id,
+		user:       user,
+		title:      title,
+		status:     status,
+		activities: nil,
 	}, nil
 }
 
@@ -53,12 +56,17 @@ func (t Task) User() *User        { return t.user }
 func (t Task) Title() string      { return t.title }
 func (t Task) Status() TaskStatus { return t.status }
 
+func (t Task) Activities() []Activity {
+	return slices.Clone(t.activities)
+}
+
 func (t Task) WithTitle(title string) (Task, error) {
 	title = strings.TrimSpace(title)
 	if title == "" {
 		return Task{}, ErrEmptyTaskTitle
 	}
 	t.title = title
+	t.activities = slices.Clone(t.activities)
 	return t, nil
 }
 
@@ -67,75 +75,49 @@ func (t Task) WithStatus(status TaskStatus) (Task, error) {
 		return Task{}, err
 	}
 	t.status = status
+	t.activities = slices.Clone(t.activities)
 	return t, nil
 }
 
-func (t Task) ChangeTitle(title string) (Task, Activity, error) {
+func (t Task) ChangeTitle(title string) (Task, error) {
 	next, err := t.WithTitle(title)
 	if err != nil {
-		return Task{}, Activity{}, err
+		return Task{}, err
 	}
-	event, err := next.TitleUpdatedActivity()
-	if err != nil {
-		return Task{}, Activity{}, err
-	}
-	return next, event, nil
+	return next.recordActivity(fmt.Sprintf("edit task %d, title: %q", next.id, next.title))
 }
 
-func (t Task) ChangeStatus(status string) (Task, Activity, error) {
+func (t Task) ChangeStatus(status string) (Task, error) {
 	st, err := ParseTaskStatus(status)
 	if err != nil {
-		return Task{}, Activity{}, err
+		return Task{}, err
 	}
 	next, err := t.WithStatus(st)
 	if err != nil {
-		return Task{}, Activity{}, err
+		return Task{}, err
 	}
-	event, err := next.StatusUpdatedActivity()
-	if err != nil {
-		return Task{}, Activity{}, err
-	}
-	return next, event, nil
-}
-
-func (t Task) AddedActivity() (Activity, error) {
-	return NewActivity(
-		t.user,
-		ActivityKindTask,
-		fmt.Sprintf("add task %d, title: %q", t.id, t.title),
-		time.Time{},
-	)
-}
-
-func (t Task) TitleUpdatedActivity() (Activity, error) {
-	return NewActivity(
-		t.user,
-		ActivityKindTask,
-		fmt.Sprintf("edit task %d, title: %q", t.id, t.title),
-		time.Time{},
-	)
-}
-
-func (t Task) StatusUpdatedActivity() (Activity, error) {
 	action := "done"
-	if t.status == TaskStatusCreated {
+	if next.status == TaskStatusCreated {
 		action = "undone"
 	}
-	return NewActivity(
-		t.user,
-		ActivityKindTask,
-		fmt.Sprintf("%s task %d, %q", action, t.id, t.title),
-		time.Time{},
-	)
+	return next.recordActivity(fmt.Sprintf("%s task %d, %q", action, next.id, next.title))
 }
 
-func (t Task) DeletedActivity() (Activity, error) {
-	return NewActivity(
-		t.user,
-		ActivityKindTask,
-		fmt.Sprintf("delete task %d", t.id),
-		time.Time{},
-	)
+func (t Task) RecordAdded() (Task, error) {
+	return t.recordActivity(fmt.Sprintf("add task %d, title: %q", t.id, t.title))
+}
+
+func (t Task) RecordDeleted() (Task, error) {
+	return t.recordActivity(fmt.Sprintf("delete task %d", t.id))
+}
+
+func (t Task) recordActivity(message string) (Task, error) {
+	event, err := NewActivity(t.user, ActivityKindTask, message, time.Time{})
+	if err != nil {
+		return Task{}, err
+	}
+	t.activities = append(slices.Clone(t.activities), event)
+	return t, nil
 }
 
 func (t Task) IsDone() bool {
