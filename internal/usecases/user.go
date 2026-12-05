@@ -51,7 +51,7 @@ func (u *userUsecase) List(ctx context.Context, page int, limit int) (*UserList,
 	offset := (page - 1) * limit
 	users, err := u.users.List(ctx, u.db, limit+1, offset)
 	if err != nil {
-		return nil, fmt.Errorf("list users: %w", err)
+		return nil, fmt.Errorf("%w: list users: %w", ErrInternal, err)
 	}
 
 	hasNext := len(users) == limit+1
@@ -71,22 +71,22 @@ func (u *userUsecase) Get(ctx context.Context, id int) (*UserDetail, error) {
 		if errors.Is(err, ErrNotFound) {
 			return nil, ErrNotFound
 		}
-		return nil, fmt.Errorf("find user: %w", err)
+		return nil, fmt.Errorf("%w: find user: %w", ErrInternal, err)
 	}
 
 	taskCount, err := u.tasks.Count(ctx, u.db, user.ID())
 	if err != nil {
-		return nil, fmt.Errorf("count tasks: %w", err)
+		return nil, fmt.Errorf("%w: count tasks: %w", ErrInternal, err)
 	}
 
 	doneCount, err := u.tasks.CountByStatus(ctx, u.db, user.ID(), domain.TaskStatusDone)
 	if err != nil {
-		return nil, fmt.Errorf("count done tasks: %w", err)
+		return nil, fmt.Errorf("%w: count done tasks: %w", ErrInternal, err)
 	}
 
 	activities, err := u.activities.ListByUserID(ctx, u.db, user.ID())
 	if err != nil {
-		return nil, fmt.Errorf("list activities: %w", err)
+		return nil, fmt.Errorf("%w: list activities: %w", ErrInternal, err)
 	}
 
 	return &UserDetail{
@@ -101,27 +101,27 @@ func (u *userUsecase) Get(ctx context.Context, id int) (*UserDetail, error) {
 func (u *userUsecase) GrantRole(ctx context.Context, userID int, role string) error {
 	tx, err := u.db.BeginTx(ctx, nil)
 	if err != nil {
-		return fmt.Errorf("begin transaction: %w", err)
+		return fmt.Errorf("%w: begin transaction: %w", ErrInternal, err)
 	}
 	defer tx.Rollback() //nolint:errcheck // rollback errors after Commit are expected
 
 	user, err := u.users.FindByID(ctx, tx, userID)
 	if err != nil {
-		return fmt.Errorf("find user: %w", err)
+		return fmt.Errorf("%w: find user: %w", ErrInternal, err)
 	}
 
 	if err := user.GrantRole(domain.Role(role)); err != nil {
 		return err
 	}
 	if err := u.users.Save(ctx, tx, user); err != nil {
-		return fmt.Errorf("save user: %w", err)
+		return fmt.Errorf("%w: save user: %w", ErrInternal, err)
 	}
 	if err := saveEvents(ctx, tx, u.activities, user.Activities()); err != nil {
 		return err
 	}
 
 	if err := tx.Commit(); err != nil {
-		return fmt.Errorf("commit transaction: %w", err)
+		return fmt.Errorf("%w: commit transaction: %w", ErrInternal, err)
 	}
 
 	return nil
@@ -130,27 +130,27 @@ func (u *userUsecase) GrantRole(ctx context.Context, userID int, role string) er
 func (u *userUsecase) RevokeRole(ctx context.Context, userID int, role string) error {
 	tx, err := u.db.BeginTx(ctx, nil)
 	if err != nil {
-		return fmt.Errorf("begin transaction: %w", err)
+		return fmt.Errorf("%w: begin transaction: %w", ErrInternal, err)
 	}
 	defer tx.Rollback() //nolint:errcheck // rollback errors after Commit are expected
 
 	user, err := u.users.FindByID(ctx, tx, userID)
 	if err != nil {
-		return fmt.Errorf("find user: %w", err)
+		return fmt.Errorf("%w: find user: %w", ErrInternal, err)
 	}
 
 	if err := user.RevokeRole(domain.Role(role)); err != nil {
 		return err
 	}
 	if err := u.users.Save(ctx, tx, user); err != nil {
-		return fmt.Errorf("save user: %w", err)
+		return fmt.Errorf("%w: save user: %w", ErrInternal, err)
 	}
 	if err := saveEvents(ctx, tx, u.activities, user.Activities()); err != nil {
 		return err
 	}
 
 	if err := tx.Commit(); err != nil {
-		return fmt.Errorf("commit transaction: %w", err)
+		return fmt.Errorf("%w: commit transaction: %w", ErrInternal, err)
 	}
 
 	return nil

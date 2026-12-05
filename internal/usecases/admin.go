@@ -36,13 +36,13 @@ var _ AdminUsecase = &adminUsecase{}
 func (u *adminUsecase) Setup(ctx context.Context, username, password string) error {
 	tx, err := u.db.BeginTx(ctx, nil)
 	if err != nil {
-		return fmt.Errorf("begin transaction: %w", err)
+		return fmt.Errorf("%w: begin transaction: %w", ErrInternal, err)
 	}
 	defer tx.Rollback() //nolint:errcheck // rollback errors after Commit are expected
 
 	role, err := u.roles.Ensure(ctx, tx, domain.RoleAdmin)
 	if err != nil {
-		return fmt.Errorf("ensure admin role: %w", err)
+		return fmt.Errorf("%w: ensure admin role: %w", ErrInternal, err)
 	}
 
 	pw, err := domain.NewPassword(password)
@@ -52,13 +52,13 @@ func (u *adminUsecase) Setup(ctx context.Context, username, password string) err
 
 	digest, err := bcrypt.GenerateFromPassword([]byte(pw.String()), bcrypt.DefaultCost)
 	if err != nil {
-		return fmt.Errorf("generate digest for admin password: %w", err)
+		return fmt.Errorf("%w: generate digest for admin password: %w", ErrInternal, err)
 	}
 
 	admin, err := u.accounts.FindByName(ctx, tx, username)
 	if err != nil {
 		if !errors.Is(err, ErrNotFound) {
-			return fmt.Errorf("find admin: %w", err)
+			return fmt.Errorf("%w: find admin: %w", ErrInternal, err)
 		}
 		admin, err = domain.NewUser(0, username, string(digest))
 		if err != nil {
@@ -76,33 +76,33 @@ func (u *adminUsecase) Setup(ctx context.Context, username, password string) err
 	if admin.IsNew() {
 		admin, err = u.accounts.New(ctx, tx, admin)
 		if err != nil {
-			return fmt.Errorf("new admin: %w", err)
+			return fmt.Errorf("%w: new admin: %w", ErrInternal, err)
 		}
 	} else {
 		if err := u.accounts.Save(ctx, tx, admin); err != nil {
-			return fmt.Errorf("save admin: %w", err)
+			return fmt.Errorf("%w: save admin: %w", ErrInternal, err)
 		}
 	}
 
 	users, err := u.accounts.ListByRole(ctx, tx, role)
 	if err != nil {
-		return fmt.Errorf("list users which have admin role: %w", err)
+		return fmt.Errorf("%w: list users which have admin role: %w", ErrInternal, err)
 	}
 	for _, user := range users {
 		if user.ID() == admin.ID() {
 			continue
 		}
 		if _, err := u.accounts.Delete(ctx, tx, user.ID()); err != nil {
-			return fmt.Errorf("delete old admin user: %w", err)
+			return fmt.Errorf("%w: delete old admin user: %w", ErrInternal, err)
 		}
 	}
 
 	if _, err := u.sessions.DeleteByUserID(ctx, tx, admin.ID()); err != nil {
-		return fmt.Errorf("delete admin's sessions: %w", err)
+		return fmt.Errorf("%w: delete admin's sessions: %w", ErrInternal, err)
 	}
 
 	if err := tx.Commit(); err != nil {
-		return fmt.Errorf("commit transaction: %w", err)
+		return fmt.Errorf("%w: commit transaction: %w", ErrInternal, err)
 	}
 
 	return nil

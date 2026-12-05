@@ -10,7 +10,7 @@ Prefer self-explanatory code over narrative comments. Documentation comments (in
 
 ## Layout (clean architecture)
 
-Dependency direction is inward: `controllers → usecases → domain`, and `repositories` implements ports defined in `usecases`. Controllers render through `views`. `domain` has no I/O. Package directories are plural except `domain` and `schema`.
+Dependency direction is inward: `controllers → usecases → domain`, and `repositories` implements ports defined in `usecases` (so `repositories → usecases` is intentional). Controllers render through `views`. `domain` has no I/O. Package directories are plural except `domain` and `schema`.
 
 ```
 cmd/tasks/                 # process entrypoint (calls apps)
@@ -32,6 +32,8 @@ Domain object fields stay unexported. Mutating behavior uses pointer-receiver me
 Import direction is enforced by `depguard` in `.golangci.yml` (run via `mise run lint:go` / CI). Reverse or sideways dependencies between these packages fail lint. `domain` is also forbidden from importing I/O packages (`database/sql`, `net/*`, `os/*`, `log/*`, drivers, etc.).
 
 Domain logic and domain events live in `domain`. Aggregates keep an unexported `activities` slice; mutating methods append to it. Usecases only load domain objects, call domain methods, persist those objects, then save `obj.Activities()` via `saveEvents` — they do not decide business outcomes or construct events.
+
+Every `fmt.Errorf` must wrap a project sentinel with `%w` (for example `domain.ErrValidation`, `usecases.ErrNotFound`, `usecases.ErrInternal`, `usecases.ErrInvalidArgument`), optionally also wrapping the cause.
 
 ## Testing
 

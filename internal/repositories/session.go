@@ -26,12 +26,12 @@ var _ usecases.SessionRepository = &sessionRepository{}
 func (r *sessionRepository) New(ctx context.Context, db usecases.DBTX, session domain.Session) error {
 	user := session.User()
 	if user == nil {
-		return fmt.Errorf("session user is required")
+		return fmt.Errorf("%w: session user is required", domain.ErrSessionUserRequired)
 	}
 
 	q := "INSERT INTO sessions (user_id, token, expires_at) VALUES (?, ?, ?)"
 	if _, err := db.ExecContext(ctx, q, user.ID(), session.Token(), session.ExpiresAt().Unix()); err != nil {
-		return fmt.Errorf("execute: %w", err)
+		return fmt.Errorf("%w: execute: %w", usecases.ErrInternal, err)
 	}
 	return nil
 }
@@ -39,17 +39,17 @@ func (r *sessionRepository) New(ctx context.Context, db usecases.DBTX, session d
 func (r *sessionRepository) Save(ctx context.Context, db usecases.DBTX, session domain.Session) error {
 	user := session.User()
 	if user == nil {
-		return fmt.Errorf("session user is required")
+		return fmt.Errorf("%w: session user is required", domain.ErrSessionUserRequired)
 	}
 
 	q := "UPDATE sessions SET expires_at = ? WHERE token = ?"
 	result, err := db.ExecContext(ctx, q, session.ExpiresAt().Unix(), session.Token())
 	if err != nil {
-		return fmt.Errorf("execute: %w", err)
+		return fmt.Errorf("%w: execute: %w", usecases.ErrInternal, err)
 	}
 	count, err := result.RowsAffected()
 	if err != nil {
-		return fmt.Errorf("rows affected: %w", err)
+		return fmt.Errorf("%w: rows affected: %w", usecases.ErrInternal, err)
 	}
 	if count == 0 {
 		return usecases.ErrNotFound
@@ -67,7 +67,7 @@ func (r *sessionRepository) FindByToken(ctx context.Context, db usecases.DBTX, t
 		if errors.Is(err, sql.ErrNoRows) {
 			return domain.Session{}, usecases.ErrNotFound
 		}
-		return domain.Session{}, fmt.Errorf("execute: %w", err)
+		return domain.Session{}, fmt.Errorf("%w: execute: %w", usecases.ErrInternal, err)
 	}
 
 	user, err := r.users.FindByID(ctx, db, owner)
@@ -81,11 +81,11 @@ func (r *sessionRepository) DeleteByToken(ctx context.Context, db usecases.DBTX,
 	q := "DELETE FROM sessions WHERE token = ?"
 	result, err := db.ExecContext(ctx, q, token)
 	if err != nil {
-		return false, fmt.Errorf("execute: %w", err)
+		return false, fmt.Errorf("%w: execute: %w", usecases.ErrInternal, err)
 	}
 	count, err := result.RowsAffected()
 	if err != nil {
-		return false, fmt.Errorf("rows affected")
+		return false, fmt.Errorf("%w: rows affected", usecases.ErrInternal)
 	}
 	return count > 0, nil
 }
@@ -94,11 +94,11 @@ func (r *sessionRepository) DeleteByUserID(ctx context.Context, db usecases.DBTX
 	q := "DELETE FROM sessions WHERE user_id = ?"
 	result, err := db.ExecContext(ctx, q, userID)
 	if err != nil {
-		return false, fmt.Errorf("execute: %w", err)
+		return false, fmt.Errorf("%w: execute: %w", usecases.ErrInternal, err)
 	}
 	count, err := result.RowsAffected()
 	if err != nil {
-		return false, fmt.Errorf("rows affected")
+		return false, fmt.Errorf("%w: rows affected", usecases.ErrInternal)
 	}
 	return count > 0, nil
 }
@@ -107,11 +107,11 @@ func (r *sessionRepository) DeleteExpired(ctx context.Context, db usecases.DBTX,
 	q := "DELETE FROM sessions WHERE expires_at <= ?"
 	result, err := db.ExecContext(ctx, q, now.Unix())
 	if err != nil {
-		return false, fmt.Errorf("execute: %w", err)
+		return false, fmt.Errorf("%w: execute: %w", usecases.ErrInternal, err)
 	}
 	count, err := result.RowsAffected()
 	if err != nil {
-		return false, fmt.Errorf("rows affected")
+		return false, fmt.Errorf("%w: rows affected", usecases.ErrInternal)
 	}
 	return count > 0, nil
 }
