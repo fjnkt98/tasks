@@ -22,7 +22,7 @@ func (r *userRepository) loadRoles(ctx context.Context, db usecases.DBTX, userID
 	q := "SELECT role FROM user_role_relations WHERE user_id = ? ORDER BY role ASC"
 	rows, err := db.QueryContext(ctx, q, userID)
 	if err != nil {
-		return nil, fmt.Errorf("%w: execute: %w", usecases.ErrInternal, err)
+		return nil, fmt.Errorf("execute: %w", err)
 	}
 	defer rows.Close()
 
@@ -30,12 +30,12 @@ func (r *userRepository) loadRoles(ctx context.Context, db usecases.DBTX, userID
 	for rows.Next() {
 		var role string
 		if err := rows.Scan(&role); err != nil {
-			return nil, fmt.Errorf("%w: scan rows: %w", usecases.ErrInternal, err)
+			return nil, fmt.Errorf("scan rows: %w", err)
 		}
 		roles = append(roles, domain.Role(role))
 	}
 	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("%w: rows: %w", usecases.ErrInternal, err)
+		return nil, fmt.Errorf("rows: %w", err)
 	}
 	return roles, nil
 }
@@ -43,12 +43,12 @@ func (r *userRepository) loadRoles(ctx context.Context, db usecases.DBTX, userID
 func (r *userRepository) saveRoles(ctx context.Context, db usecases.DBTX, userID int, roles []domain.Role) error {
 	q := "DELETE FROM user_role_relations WHERE user_id = ?"
 	if _, err := db.ExecContext(ctx, q, userID); err != nil {
-		return fmt.Errorf("%w: delete roles: %w", usecases.ErrInternal, err)
+		return fmt.Errorf("delete roles: %w", err)
 	}
 	q = "INSERT INTO user_role_relations (user_id, role) VALUES (?, ?)"
 	for _, role := range roles {
 		if _, err := db.ExecContext(ctx, q, userID, string(role)); err != nil {
-			return fmt.Errorf("%w: insert role: %w", usecases.ErrInternal, err)
+			return fmt.Errorf("insert role: %w", err)
 		}
 	}
 	return nil
@@ -75,7 +75,7 @@ func (r *userRepository) New(ctx context.Context, db usecases.DBTX, user domain.
 		if isUniqueConstraintError(err) {
 			return domain.User{}, usecases.ErrUniqueConstraint
 		}
-		return domain.User{}, fmt.Errorf("%w: execute: %w", usecases.ErrInternal, err)
+		return domain.User{}, fmt.Errorf("execute: %w", err)
 	}
 
 	if err := r.saveRoles(ctx, db, id, user.Roles()); err != nil {
@@ -92,11 +92,11 @@ func (r *userRepository) Save(ctx context.Context, db usecases.DBTX, user domain
 	q := "UPDATE users SET digest = ?, updated_at = UNIXEPOCH() WHERE id = ?"
 	result, err := db.ExecContext(ctx, q, user.Digest(), user.ID())
 	if err != nil {
-		return fmt.Errorf("%w: execute: %w", usecases.ErrInternal, err)
+		return fmt.Errorf("execute: %w", err)
 	}
 	count, err := result.RowsAffected()
 	if err != nil {
-		return fmt.Errorf("%w: rows affected: %w", usecases.ErrInternal, err)
+		return fmt.Errorf("rows affected: %w", err)
 	}
 	if count == 0 {
 		return usecases.ErrNotFound
@@ -114,7 +114,7 @@ func (r *userRepository) FindByID(ctx context.Context, db usecases.DBTX, id int)
 		if errors.Is(err, sql.ErrNoRows) {
 			return domain.User{}, usecases.ErrNotFound
 		}
-		return domain.User{}, fmt.Errorf("%w: execute: %w", usecases.ErrInternal, err)
+		return domain.User{}, fmt.Errorf("execute: %w", err)
 	}
 	return r.hydrate(ctx, db, userID, name, digest)
 }
@@ -137,7 +137,7 @@ func (r *userRepository) List(ctx context.Context, db usecases.DBTX, limit int, 
 	q := "SELECT id, name, digest FROM users ORDER BY id ASC LIMIT ? OFFSET ?"
 	rows, err := db.QueryContext(ctx, q, limit, offset)
 	if err != nil {
-		return nil, fmt.Errorf("%w: execute: %w", usecases.ErrInternal, err)
+		return nil, fmt.Errorf("execute: %w", err)
 	}
 	defer rows.Close()
 
@@ -146,7 +146,7 @@ func (r *userRepository) List(ctx context.Context, db usecases.DBTX, limit int, 
 		var id int
 		var name, digest string
 		if err := rows.Scan(&id, &name, &digest); err != nil {
-			return nil, fmt.Errorf("%w: scan rows: %w", usecases.ErrInternal, err)
+			return nil, fmt.Errorf("scan rows: %w", err)
 		}
 		user, err := r.hydrate(ctx, db, id, name, digest)
 		if err != nil {
@@ -155,7 +155,7 @@ func (r *userRepository) List(ctx context.Context, db usecases.DBTX, limit int, 
 		users = append(users, user)
 	}
 	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("%w: rows: %w", usecases.ErrInternal, err)
+		return nil, fmt.Errorf("rows: %w", err)
 	}
 	return users, nil
 }
@@ -164,7 +164,7 @@ func (r *userRepository) ListByRole(ctx context.Context, db usecases.DBTX, role 
 	q := "SELECT id, name, digest FROM users WHERE id IN (SELECT user_id FROM user_role_relations WHERE role = ?)"
 	rows, err := db.QueryContext(ctx, q, string(role))
 	if err != nil {
-		return nil, fmt.Errorf("%w: execute: %w", usecases.ErrInternal, err)
+		return nil, fmt.Errorf("execute: %w", err)
 	}
 	defer rows.Close()
 
@@ -173,7 +173,7 @@ func (r *userRepository) ListByRole(ctx context.Context, db usecases.DBTX, role 
 		var id int
 		var name, digest string
 		if err := rows.Scan(&id, &name, &digest); err != nil {
-			return nil, fmt.Errorf("%w: scan rows: %w", usecases.ErrInternal, err)
+			return nil, fmt.Errorf("scan rows: %w", err)
 		}
 		user, err := r.hydrate(ctx, db, id, name, digest)
 		if err != nil {
@@ -182,7 +182,7 @@ func (r *userRepository) ListByRole(ctx context.Context, db usecases.DBTX, role 
 		users = append(users, user)
 	}
 	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("%w: rows: %w", usecases.ErrInternal, err)
+		return nil, fmt.Errorf("rows: %w", err)
 	}
 	return users, nil
 }
@@ -191,11 +191,11 @@ func (r *userRepository) Delete(ctx context.Context, db usecases.DBTX, id int) (
 	q := "DELETE FROM users WHERE id = ?"
 	result, err := db.ExecContext(ctx, q, id)
 	if err != nil {
-		return false, fmt.Errorf("%w: execute: %w", usecases.ErrInternal, err)
+		return false, fmt.Errorf("execute: %w", err)
 	}
 	count, err := result.RowsAffected()
 	if err != nil {
-		return false, fmt.Errorf("%w: rows affected: %w", usecases.ErrInternal, err)
+		return false, fmt.Errorf("rows affected: %w", err)
 	}
 	return count > 0, nil
 }

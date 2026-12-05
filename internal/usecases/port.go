@@ -12,7 +12,6 @@ import (
 var ErrNotFound = errors.New("not found")
 var ErrUniqueConstraint = errors.New("unique constraint violation")
 var ErrInvalidCredentials = errors.New("invalid credentials")
-var ErrInternal = errors.New("internal error")
 var ErrInvalidArgument = errors.New("invalid argument")
 
 type DBTX interface {

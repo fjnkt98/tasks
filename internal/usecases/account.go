@@ -58,12 +58,12 @@ func (u *accountUsecase) Signup(ctx context.Context, username string, password s
 
 	digest, err := bcrypt.GenerateFromPassword([]byte(pw.String()), bcrypt.DefaultCost)
 	if err != nil {
-		return fmt.Errorf("%w: generate digest: %w", ErrInternal, err)
+		return fmt.Errorf("generate digest: %w", err)
 	}
 
 	tx, err := u.db.BeginTx(ctx, nil)
 	if err != nil {
-		return fmt.Errorf("%w: begin transaction: %w", ErrInternal, err)
+		return fmt.Errorf("begin transaction: %w", err)
 	}
 	defer tx.Rollback() //nolint:errcheck // rollback errors after Commit are expected
 
@@ -75,11 +75,11 @@ func (u *accountUsecase) Signup(ctx context.Context, username string, password s
 		if errors.Is(err, ErrUniqueConstraint) {
 			return ErrUserAlreadyExists
 		}
-		return fmt.Errorf("%w: new user: %w", ErrInternal, err)
+		return fmt.Errorf("new user: %w", err)
 	}
 
 	if err := tx.Commit(); err != nil {
-		return fmt.Errorf("%w: commit transaction: %w", ErrInternal, err)
+		return fmt.Errorf("commit transaction: %w", err)
 	}
 
 	return nil
@@ -96,7 +96,7 @@ func (u *accountUsecase) Signin(ctx context.Context, username string, password s
 		if errors.Is(err, ErrNotFound) {
 			return "", ErrInvalidCredentials
 		}
-		return "", fmt.Errorf("%w: find user by name: %w", ErrInternal, err)
+		return "", fmt.Errorf("find user by name: %w", err)
 	}
 
 	if err := bcrypt.CompareHashAndPassword([]byte(user.Digest()), []byte(pw.String())); err != nil {
@@ -105,7 +105,7 @@ func (u *accountUsecase) Signin(ctx context.Context, username string, password s
 
 	tx, err := u.db.BeginTx(ctx, nil)
 	if err != nil {
-		return "", fmt.Errorf("%w: begin transaction: %w", ErrInternal, err)
+		return "", fmt.Errorf("begin transaction: %w", err)
 	}
 	defer tx.Rollback() //nolint:errcheck // rollback errors after Commit are expected
 
@@ -117,14 +117,14 @@ func (u *accountUsecase) Signin(ctx context.Context, username string, password s
 		return "", err
 	}
 	if err := u.sessions.New(ctx, tx, session); err != nil {
-		return "", fmt.Errorf("%w: new session: %w", ErrInternal, err)
+		return "", fmt.Errorf("new session: %w", err)
 	}
 	if err := saveEvents(ctx, tx, u.activities, session.Activities()); err != nil {
 		return "", err
 	}
 
 	if err := tx.Commit(); err != nil {
-		return "", fmt.Errorf("%w: commit transaction: %w", ErrInternal, err)
+		return "", fmt.Errorf("commit transaction: %w", err)
 	}
 
 	return session.Token(), nil
@@ -145,7 +145,7 @@ func (u *accountUsecase) ChangePassword(ctx context.Context, userID int, passwor
 		if errors.Is(err, ErrNotFound) {
 			return ErrInvalidCredentials
 		}
-		return fmt.Errorf("%w: find user by id: %w", ErrInternal, err)
+		return fmt.Errorf("find user by id: %w", err)
 	}
 
 	if err := bcrypt.CompareHashAndPassword([]byte(user.Digest()), []byte(current.String())); err != nil {
@@ -154,12 +154,12 @@ func (u *accountUsecase) ChangePassword(ctx context.Context, userID int, passwor
 
 	digest, err := bcrypt.GenerateFromPassword([]byte(next.String()), bcrypt.DefaultCost)
 	if err != nil {
-		return fmt.Errorf("%w: generate digest for new password: %w", ErrInternal, err)
+		return fmt.Errorf("generate digest for new password: %w", err)
 	}
 
 	tx, err := u.db.BeginTx(ctx, nil)
 	if err != nil {
-		return fmt.Errorf("%w: begin transaction: %w", ErrInternal, err)
+		return fmt.Errorf("begin transaction: %w", err)
 	}
 	defer tx.Rollback() //nolint:errcheck // rollback errors after Commit are expected
 
@@ -168,25 +168,25 @@ func (u *accountUsecase) ChangePassword(ctx context.Context, userID int, passwor
 		if errors.Is(err, ErrNotFound) {
 			return ErrInvalidCredentials
 		}
-		return fmt.Errorf("%w: find user by id: %w", ErrInternal, err)
+		return fmt.Errorf("find user by id: %w", err)
 	}
 
 	if err := user.ChangePassword(string(digest)); err != nil {
 		return err
 	}
 	if err := u.users.Save(ctx, tx, user); err != nil {
-		return fmt.Errorf("%w: save user: %w", ErrInternal, err)
+		return fmt.Errorf("save user: %w", err)
 	}
 
 	if _, err := u.sessions.DeleteByUserID(ctx, tx, userID); err != nil {
-		return fmt.Errorf("%w: delete session by user id: %w", ErrInternal, err)
+		return fmt.Errorf("delete session by user id: %w", err)
 	}
 	if err := saveEvents(ctx, tx, u.activities, user.Activities()); err != nil {
 		return err
 	}
 
 	if err := tx.Commit(); err != nil {
-		return fmt.Errorf("%w: commit transaction: %w", ErrInternal, err)
+		return fmt.Errorf("commit transaction: %w", err)
 	}
 
 	return nil
@@ -195,7 +195,7 @@ func (u *accountUsecase) ChangePassword(ctx context.Context, userID int, passwor
 func (u *accountUsecase) Signout(ctx context.Context, token string) error {
 	tx, err := u.db.BeginTx(ctx, nil)
 	if err != nil {
-		return fmt.Errorf("%w: begin transaction: %w", ErrInternal, err)
+		return fmt.Errorf("begin transaction: %w", err)
 	}
 	defer tx.Rollback() //nolint:errcheck // rollback errors after Commit are expected
 
@@ -204,12 +204,12 @@ func (u *accountUsecase) Signout(ctx context.Context, token string) error {
 		if errors.Is(err, ErrNotFound) {
 			return nil
 		}
-		return fmt.Errorf("%w: find session by token: %w", ErrInternal, err)
+		return fmt.Errorf("find session by token: %w", err)
 	}
 
 	ok, err := u.sessions.DeleteByToken(ctx, tx, token)
 	if err != nil {
-		return fmt.Errorf("%w: delete session by token: %w", ErrInternal, err)
+		return fmt.Errorf("delete session by token: %w", err)
 	}
 
 	if ok {
@@ -222,7 +222,7 @@ func (u *accountUsecase) Signout(ctx context.Context, token string) error {
 	}
 
 	if err := tx.Commit(); err != nil {
-		return fmt.Errorf("%w: commit transaction: %w", ErrInternal, err)
+		return fmt.Errorf("commit transaction: %w", err)
 	}
 
 	return nil
@@ -239,7 +239,7 @@ func (u *accountUsecase) Delete(ctx context.Context, userID int, password string
 		if errors.Is(err, ErrNotFound) {
 			return ErrInvalidCredentials
 		}
-		return fmt.Errorf("%w: find user: %w", ErrInternal, err)
+		return fmt.Errorf("find user: %w", err)
 	}
 
 	if err := bcrypt.CompareHashAndPassword([]byte(user.Digest()), []byte(pw.String())); err != nil {
@@ -248,20 +248,20 @@ func (u *accountUsecase) Delete(ctx context.Context, userID int, password string
 
 	tx, err := u.db.BeginTx(ctx, nil)
 	if err != nil {
-		return fmt.Errorf("%w: begin transaction: %w", ErrInternal, err)
+		return fmt.Errorf("begin transaction: %w", err)
 	}
 	defer tx.Rollback() //nolint:errcheck // rollback errors after Commit are expected
 
 	ok, err := u.users.Delete(ctx, tx, userID)
 	if err != nil {
-		return fmt.Errorf("%w: delete user: %w", ErrInternal, err)
+		return fmt.Errorf("delete user: %w", err)
 	}
 	if !ok {
 		return ErrInvalidCredentials
 	}
 
 	if err := tx.Commit(); err != nil {
-		return fmt.Errorf("%w: commit transaction: %w", ErrInternal, err)
+		return fmt.Errorf("commit transaction: %w", err)
 	}
 
 	return nil

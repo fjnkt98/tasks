@@ -33,7 +33,7 @@ Import direction is enforced by `depguard` in `.golangci.yml` (run via `mise run
 
 Domain logic and domain events live in `domain`. Aggregates keep an unexported `activities` slice; mutating methods append to it. Usecases only load domain objects, call domain methods, persist those objects, then save `obj.Activities()` via `saveEvents` — they do not decide business outcomes or construct events.
 
-Every `fmt.Errorf` must wrap a project sentinel with `%w` (for example `domain.ErrValidation`, `usecases.ErrNotFound`, `usecases.ErrInternal`, `usecases.ErrInvalidArgument`), optionally also wrapping the cause.
+Do not use bare `fmt.Errorf("…")` with nothing to wrap. When there is a cause, wrap it with `%w` (for example `fmt.Errorf("execute: %w", err)`). When there is no cause, return or wrap a project sentinel (`domain.ErrValidation`, `usecases.ErrNotFound`, `usecases.ErrInvalidArgument`, …).
 
 ## Testing
 
