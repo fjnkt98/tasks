@@ -109,18 +109,17 @@ func (u *accountUsecase) Signin(ctx context.Context, username string, password s
 	}
 	defer tx.Rollback() //nolint:errcheck // rollback errors after Commit are expected
 
-	if err := user.SignIn(); err != nil {
-		return "", err
-	}
-
 	session, err := domain.NewSession(&user, NewSessionToken(), time.Now().Add(24*time.Hour))
 	if err != nil {
+		return "", err
+	}
+	if err := session.SignIn(); err != nil {
 		return "", err
 	}
 	if err := u.sessions.New(ctx, tx, session); err != nil {
 		return "", fmt.Errorf("new session: %w", err)
 	}
-	if err := saveEvents(ctx, tx, u.activities, user.Activities()); err != nil {
+	if err := saveEvents(ctx, tx, u.activities, session.Activities()); err != nil {
 		return "", err
 	}
 
@@ -214,11 +213,10 @@ func (u *accountUsecase) Signout(ctx context.Context, token string) error {
 	}
 
 	if ok {
-		user := session.User()
-		if err := user.SignOut(); err != nil {
+		if err := session.SignOut(); err != nil {
 			return err
 		}
-		if err := saveEvents(ctx, tx, u.activities, user.Activities()); err != nil {
+		if err := saveEvents(ctx, tx, u.activities, session.Activities()); err != nil {
 			return err
 		}
 	}

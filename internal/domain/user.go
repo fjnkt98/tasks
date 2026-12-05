@@ -75,14 +75,6 @@ func (u *User) RevokeRole(role Role) error {
 	return u.recordActivity(fmt.Sprintf("revoke role: %q", role))
 }
 
-func (u *User) SignIn() error {
-	return u.recordActivity("signin")
-}
-
-func (u *User) SignOut() error {
-	return u.recordActivity("signout")
-}
-
 func (u *User) recordActivity(message string) error {
 	event, err := NewActivity(u, ActivityKindAccount, message, time.Time{})
 	if err != nil {

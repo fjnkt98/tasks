@@ -10,41 +10,18 @@ import (
 	"github.com/fjnkt98/tasks/internal/domain"
 )
 
-func TestUserAccountActivities(t *testing.T) {
+func TestUserChangePasswordActivity(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
 		name        string
-		run         func(t *testing.T, user *domain.User) error
 		wantKind    string
 		wantMessage string
 	}{
 		{
-			name: "ok: サインインイベントはaccount kindである",
-			run: func(t *testing.T, user *domain.User) error {
-				t.Helper()
-				return user.SignIn()
-			},
-			wantKind:    domain.ActivityKindAccount,
-			wantMessage: "signin",
-		},
-		{
-			name: "ok: パスワード変更イベントのメッセージは固定文言である",
-			run: func(t *testing.T, user *domain.User) error {
-				t.Helper()
-				return user.ChangePassword("new-digest")
-			},
+			name:        "ok: パスワード変更イベントのメッセージは固定文言である",
 			wantKind:    domain.ActivityKindAccount,
 			wantMessage: "change password",
-		},
-		{
-			name: "ok: サインアウトイベントのメッセージは固定文言である",
-			run: func(t *testing.T, user *domain.User) error {
-				t.Helper()
-				return user.SignOut()
-			},
-			wantKind:    domain.ActivityKindAccount,
-			wantMessage: "signout",
 		},
 	}
 
@@ -53,7 +30,7 @@ func TestUserAccountActivities(t *testing.T) {
 			t.Parallel()
 			user, err := domain.NewUser(1, "alice", "digest")
 			require.NoError(t, err)
-			require.NoError(t, tt.run(t, &user))
+			require.NoError(t, user.ChangePassword("new-digest"))
 			require.Len(t, user.Activities(), 1)
 			assert.Equal(t, tt.wantKind, user.Activities()[0].Kind())
 			assert.Equal(t, tt.wantMessage, user.Activities()[0].Message())
