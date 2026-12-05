@@ -3,8 +3,8 @@ package usecases
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
-	"time"
 
 	"github.com/fjnkt98/tasks/internal/domain"
 )
@@ -83,17 +83,15 @@ func (u *taskUsecase) Add(ctx context.Context, userID int, title string) (domain
 	if err != nil {
 		return domain.Task{}, err
 	}
-	task, err = u.tasks.Save(ctx, tx, task)
+	task, err = u.tasks.New(ctx, tx, task)
 	if err != nil {
-		return domain.Task{}, fmt.Errorf("save task: %w", err)
+		return domain.Task{}, fmt.Errorf("new task: %w", err)
 	}
-
-	activity, err := domain.NewActivity(&user, "task", fmt.Sprintf("add task %d, title: %q", task.ID(), task.Title()), time.Time{})
-	if err != nil {
+	if err := task.RecordAdded(); err != nil {
 		return domain.Task{}, err
 	}
-	if err := u.activities.Save(ctx, tx, activity); err != nil {
-		return domain.Task{}, fmt.Errorf("save activity: %w", err)
+	if err := saveEvents(ctx, tx, u.activities, task.Activities()); err != nil {
+		return domain.Task{}, err
 	}
 
 	if err := tx.Commit(); err != nil {
@@ -115,21 +113,14 @@ func (u *taskUsecase) UpdateTitle(ctx context.Context, userID int, id int, title
 		return domain.Task{}, fmt.Errorf("find task: %w", err)
 	}
 
-	task, err = task.WithTitle(title)
-	if err != nil {
+	if err := task.ChangeTitle(title); err != nil {
 		return domain.Task{}, err
 	}
-	task, err = u.tasks.Save(ctx, tx, task)
-	if err != nil {
+	if err := u.tasks.Save(ctx, tx, task); err != nil {
 		return domain.Task{}, fmt.Errorf("save task: %w", err)
 	}
-
-	activity, err := domain.NewActivity(task.User(), "task", fmt.Sprintf("edit task %d, title: %q", task.ID(), task.Title()), time.Time{})
-	if err != nil {
+	if err := saveEvents(ctx, tx, u.activities, task.Activities()); err != nil {
 		return domain.Task{}, err
-	}
-	if err := u.activities.Save(ctx, tx, activity); err != nil {
-		return domain.Task{}, fmt.Errorf("save activity: %w", err)
 	}
 
 	if err := tx.Commit(); err != nil {
@@ -146,36 +137,19 @@ func (u *taskUsecase) UpdateStatus(ctx context.Context, userID int, id int, stat
 	}
 	defer tx.Rollback() //nolint:errcheck // rollback errors after Commit are expected
 
-	st, err := domain.ParseTaskStatus(status)
-	if err != nil {
-		return domain.Task{}, err
-	}
-
 	task, err := u.tasks.FindByID(ctx, tx, userID, id)
 	if err != nil {
 		return domain.Task{}, fmt.Errorf("find task: %w", err)
 	}
 
-	task, err = task.WithStatus(st)
-	if err != nil {
+	if err := task.ChangeStatus(status); err != nil {
 		return domain.Task{}, err
 	}
-	task, err = u.tasks.Save(ctx, tx, task)
-	if err != nil {
+	if err := u.tasks.Save(ctx, tx, task); err != nil {
 		return domain.Task{}, fmt.Errorf("save task: %w", err)
 	}
-
-	action := "done"
-	if st == domain.TaskStatusCreated {
-		action = "undone"
-	}
-
-	activity, err := domain.NewActivity(task.User(), "task", fmt.Sprintf("%s task %d, %q", action, task.ID(), task.Title()), time.Time{})
-	if err != nil {
+	if err := saveEvents(ctx, tx, u.activities, task.Activities()); err != nil {
 		return domain.Task{}, err
-	}
-	if err := u.activities.Save(ctx, tx, activity); err != nil {
-		return domain.Task{}, fmt.Errorf("save activity: %w", err)
 	}
 
 	if err := tx.Commit(); err != nil {
@@ -192,24 +166,34 @@ func (u *taskUsecase) Delete(ctx context.Context, userID int, id int) error {
 	}
 	defer tx.Rollback() //nolint:errcheck // rollback errors after Commit are expected
 
-	user, err := u.users.FindByID(ctx, tx, userID)
+	task, err := u.tasks.FindByID(ctx, tx, userID, id)
 	if err != nil {
-		return fmt.Errorf("find user: %w", err)
+		if errors.Is(err, ErrNotFound) {
+			if err := tx.Commit(); err != nil {
+				return fmt.Errorf("commit transaction: %w", err)
+			}
+			return nil
+		}
+		return fmt.Errorf("find task: %w", err)
+	}
+
+	if err := task.RecordDeleted(); err != nil {
+		return err
 	}
 
 	ok, err := u.tasks.Delete(ctx, tx, userID, id)
 	if err != nil {
 		return fmt.Errorf("delete task: %w", err)
 	}
+	if !ok {
+		if err := tx.Commit(); err != nil {
+			return fmt.Errorf("commit transaction: %w", err)
+		}
+		return nil
+	}
 
-	if ok {
-		activity, err := domain.NewActivity(&user, "task", fmt.Sprintf("delete task %d", id), time.Time{})
-		if err != nil {
-			return err
-		}
-		if err := u.activities.Save(ctx, tx, activity); err != nil {
-			return fmt.Errorf("save activity: %w", err)
-		}
+	if err := saveEvents(ctx, tx, u.activities, task.Activities()); err != nil {
+		return err
 	}
 
 	if err := tx.Commit(); err != nil {

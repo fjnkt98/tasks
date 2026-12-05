@@ -1,15 +1,19 @@
 package domain
 
 import (
+	"fmt"
 	"slices"
 	"strings"
+	"time"
 )
 
+//nolint:recvcheck // value receivers for reads (html/template); pointer receivers for mutations
 type User struct {
-	id     int
-	name   string
-	digest string
-	roles  []Role
+	id         int
+	name       string
+	digest     string
+	roles      []Role
+	activities []Activity
 }
 
 func NewUser(id int, name, digest string, roles ...Role) (User, error) {
@@ -21,10 +25,11 @@ func NewUser(id int, name, digest string, roles ...Role) (User, error) {
 		return User{}, ErrEmptyDigest
 	}
 	return User{
-		id:     id,
-		name:   name,
-		digest: digest,
-		roles:  slices.Clone(roles),
+		id:         id,
+		name:       name,
+		digest:     digest,
+		roles:      slices.Clone(roles),
+		activities: nil,
 	}, nil
 }
 
@@ -36,31 +41,47 @@ func (u User) Roles() []Role {
 	return slices.Clone(u.roles)
 }
 
+func (u User) Activities() []Activity {
+	return slices.Clone(u.activities)
+}
+
 func (u User) HasRole(role Role) bool {
 	return slices.Contains(u.roles, role)
 }
 
-func (u User) WithDigest(digest string) (User, error) {
+func (u *User) ChangePassword(digest string) error {
 	if digest == "" {
-		return User{}, ErrEmptyDigest
+		return ErrEmptyDigest
 	}
 	u.digest = digest
-	return u, nil
+	return u.recordActivity("change password")
 }
 
-func (u User) GrantRole(role Role) User {
-	if u.HasRole(role) {
-		return u
+func (u *User) GrantRole(role Role) error {
+	if !u.HasRole(role) {
+		u.roles = append(slices.Clone(u.roles), role)
 	}
-	u.roles = append(slices.Clone(u.roles), role)
-	return u
+	return u.recordActivity(fmt.Sprintf("grant role: %q", role))
 }
 
-func (u User) RevokeRole(role Role) User {
+func (u *User) RevokeRole(role Role) error {
+	had := u.HasRole(role)
 	u.roles = slices.DeleteFunc(slices.Clone(u.roles), func(r Role) bool {
 		return r == role
 	})
-	return u
+	if !had {
+		return nil
+	}
+	return u.recordActivity(fmt.Sprintf("revoke role: %q", role))
+}
+
+func (u *User) recordActivity(message string) error {
+	event, err := NewActivity(u, ActivityKindAccount, message, time.Time{})
+	if err != nil {
+		return err
+	}
+	u.activities = append(u.activities, event)
+	return nil
 }
 
 func (u User) IsNew() bool {

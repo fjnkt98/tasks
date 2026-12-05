@@ -1,6 +1,7 @@
 package domain_test
 
 import (
+	"fmt"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -87,11 +88,8 @@ func TestNewUser(t *testing.T) {
 	}
 }
 
-func TestUserWithDigest(t *testing.T) {
+func TestUserChangePassword(t *testing.T) {
 	t.Parallel()
-
-	user, err := domain.NewUser(1, "alice", "old")
-	require.NoError(t, err)
 
 	tests := []struct {
 		name    string
@@ -116,23 +114,26 @@ func TestUserWithDigest(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			got, err := user.WithDigest(tt.digest)
+			user, err := domain.NewUser(1, "alice", "old")
+			require.NoError(t, err)
+
+			err = user.ChangePassword(tt.digest)
 			if tt.wantErr != nil {
 				require.ErrorIs(t, err, tt.wantErr)
+				assert.Equal(t, "old", user.Digest())
+				assert.Empty(t, user.Activities())
 				return
 			}
 			require.NoError(t, err)
-			assert.Equal(t, tt.want, got.Digest())
-			assert.Equal(t, "old", user.Digest())
+			assert.Equal(t, tt.want, user.Digest())
+			require.Len(t, user.Activities(), 1)
+			assert.Equal(t, "change password", user.Activities()[0].Message())
 		})
 	}
 }
 
 func TestUserRoles(t *testing.T) {
 	t.Parallel()
-
-	user, err := domain.NewUser(1, "alice", "hash")
-	require.NoError(t, err)
 
 	tests := []struct {
 		name string
@@ -142,45 +143,63 @@ func TestUserRoles(t *testing.T) {
 			name: "ok: 役割を付与すると HasRole が真になる",
 			run: func(t *testing.T) {
 				t.Helper()
-				got := user.GrantRole(domain.RoleAdmin)
-				assert.True(t, got.HasRole(domain.RoleAdmin))
-				assert.Equal(t, []domain.Role{domain.RoleAdmin}, got.Roles())
-				assert.False(t, user.HasRole(domain.RoleAdmin))
+				user, err := domain.NewUser(1, "alice", "hash")
+				require.NoError(t, err)
+				require.NoError(t, user.GrantRole(domain.RoleAdmin))
+				require.Len(t, user.Activities(), 1)
+				assert.True(t, user.HasRole(domain.RoleAdmin))
+				assert.Equal(t, []domain.Role{domain.RoleAdmin}, user.Roles())
+				assert.Equal(t, domain.ActivityKindAccount, user.Activities()[0].Kind())
+				assert.Equal(t, fmt.Sprintf("grant role: %q", domain.RoleAdmin), user.Activities()[0].Message())
 			},
 		},
 		{
 			name: "ok: 同じ役割を再度付与しても重複しない",
 			run: func(t *testing.T) {
 				t.Helper()
-				got := user.GrantRole(domain.RoleAdmin).GrantRole(domain.RoleAdmin)
-				assert.Equal(t, []domain.Role{domain.RoleAdmin}, got.Roles())
+				user, err := domain.NewUser(1, "alice", "hash")
+				require.NoError(t, err)
+				require.NoError(t, user.GrantRole(domain.RoleAdmin))
+				require.NoError(t, user.GrantRole(domain.RoleAdmin))
+				require.Len(t, user.Activities(), 2)
+				assert.Equal(t, []domain.Role{domain.RoleAdmin}, user.Roles())
 			},
 		},
 		{
 			name: "ok: 役割を剥奪すると HasRole が偽になる",
 			run: func(t *testing.T) {
 				t.Helper()
-				got := user.GrantRole(domain.RoleAdmin).RevokeRole(domain.RoleAdmin)
-				assert.False(t, got.HasRole(domain.RoleAdmin))
-				assert.Empty(t, got.Roles())
+				user, err := domain.NewUser(1, "alice", "hash")
+				require.NoError(t, err)
+				require.NoError(t, user.GrantRole(domain.RoleAdmin))
+				require.NoError(t, user.RevokeRole(domain.RoleAdmin))
+				require.Len(t, user.Activities(), 2)
+				assert.False(t, user.HasRole(domain.RoleAdmin))
+				assert.Empty(t, user.Roles())
+				assert.Equal(t, fmt.Sprintf("revoke role: %q", domain.RoleAdmin), user.Activities()[1].Message())
 			},
 		},
 		{
 			name: "ok: 持っていない役割を剥奪しても変化しない",
 			run: func(t *testing.T) {
 				t.Helper()
-				got := user.RevokeRole(domain.RoleAdmin)
-				assert.Empty(t, got.Roles())
+				user, err := domain.NewUser(1, "alice", "hash")
+				require.NoError(t, err)
+				require.NoError(t, user.RevokeRole(domain.RoleAdmin))
+				assert.Empty(t, user.Activities())
+				assert.Empty(t, user.Roles())
 			},
 		},
 		{
 			name: "ok: Roles の戻り値を書き換えても元のユーザーは変わらない",
 			run: func(t *testing.T) {
 				t.Helper()
-				got := user.GrantRole(domain.RoleAdmin)
-				roles := got.Roles()
+				user, err := domain.NewUser(1, "alice", "hash")
+				require.NoError(t, err)
+				require.NoError(t, user.GrantRole(domain.RoleAdmin))
+				roles := user.Roles()
 				roles[0] = domain.Role("mutated")
-				assert.Equal(t, []domain.Role{domain.RoleAdmin}, got.Roles())
+				assert.Equal(t, []domain.Role{domain.RoleAdmin}, user.Roles())
 			},
 		},
 	}
