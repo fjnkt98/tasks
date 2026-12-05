@@ -113,7 +113,7 @@ func (u *accountUsecase) Signin(ctx context.Context, username string, password s
 	if err != nil {
 		return "", err
 	}
-	if err := session.SignIn(); err != nil {
+	if err := session.RecordSignIn(); err != nil {
 		return "", err
 	}
 	if err := u.sessions.New(ctx, tx, session); err != nil {
@@ -213,7 +213,7 @@ func (u *accountUsecase) Signout(ctx context.Context, token string) error {
 	}
 
 	if ok {
-		if err := session.SignOut(); err != nil {
+		if err := session.RecordSignOut(); err != nil {
 			return err
 		}
 		if err := saveEvents(ctx, tx, u.activities, session.Activities()); err != nil {

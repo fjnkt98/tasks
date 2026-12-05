@@ -10,7 +10,7 @@ import (
 	"github.com/fjnkt98/tasks/internal/domain"
 )
 
-func TestSessionSignInAndSignOutActivities(t *testing.T) {
+func TestSessionRecordSignInAndSignOutActivities(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
@@ -23,7 +23,7 @@ func TestSessionSignInAndSignOutActivities(t *testing.T) {
 			name: "ok: サインインイベントはaccount kindである",
 			run: func(t *testing.T, session *domain.Session) error {
 				t.Helper()
-				return session.SignIn()
+				return session.RecordSignIn()
 			},
 			wantKind:    domain.ActivityKindAccount,
 			wantMessage: "signin",
@@ -32,7 +32,7 @@ func TestSessionSignInAndSignOutActivities(t *testing.T) {
 			name: "ok: サインアウトイベントのメッセージは固定文言である",
 			run: func(t *testing.T, session *domain.Session) error {
 				t.Helper()
-				return session.SignOut()
+				return session.RecordSignOut()
 			},
 			wantKind:    domain.ActivityKindAccount,
 			wantMessage: "signout",

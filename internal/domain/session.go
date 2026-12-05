@@ -44,11 +44,11 @@ func (s *Session) SetExpiresAt(expiresAt time.Time) {
 	s.expiresAt = expiresAt
 }
 
-func (s *Session) SignIn() error {
+func (s *Session) RecordSignIn() error {
 	return s.recordActivity("signin")
 }
 
-func (s *Session) SignOut() error {
+func (s *Session) RecordSignOut() error {
 	return s.recordActivity("signout")
 }
 
