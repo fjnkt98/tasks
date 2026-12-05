@@ -27,7 +27,7 @@ e2e/                       # HTTP+DB end-to-end tests
 tools/                     # repo tooling (e.g. nodoccomments)
 ```
 
-Domain object fields stay unexported. Mutating behavior uses pointer-receiver methods that update the object in place and append domain events when applicable (for example `ChangeTitle`, `GrantRole`). Do not add silent setters such as `WithTitle` that change state without recording activities. Repository ports use `New` (insert; returns the persisted object when DB assigns identity) and `Save` (update existing; error only), plus `Find*` readers. Do not import `controllers`, `views`, or `repositories` from `domain` or `usecases` (except that `repositories` implements `usecases` ports). Only `apps` composes them.
+Domain object fields stay unexported. Mutating behavior uses pointer-receiver methods that update the object in place and append domain events when applicable (for example `ChangeTitle`, `GrantRole`, `Session.SignIn`). Do not add silent setters such as `WithTitle` that change state without recording activities. Repository ports use `New` (insert; returns the persisted object when DB assigns identity) and `Save` (update existing; error only), plus `Find*` readers. Do not import `controllers`, `views`, or `repositories` from `domain` or `usecases` (except that `repositories` implements `usecases` ports). Only `apps` composes them.
 
 Import direction is enforced by `depguard` in `.golangci.yml` (run via `mise run lint:go` / CI). Reverse or sideways dependencies between these packages fail lint. `domain` is also forbidden from importing I/O packages (`database/sql`, `net/*`, `os/*`, `log/*`, drivers, etc.).
 
