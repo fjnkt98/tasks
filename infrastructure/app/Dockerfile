@@ -1,5 +1,5 @@
 # App
-FROM golang:1.27.4-trixie@sha256:430985542100b871e108ccc00e8dcc5eef08ca14ee5825e98ebf563d8ffec4ee AS stage
+FROM golang:1.27.4-trixie@sha256:0265811751813d84b20ece57dc7af6c2f9832595c5e8dc3d138f05aca9f9bf28 AS stage
 
 ARG TARGETARCH
 
@@ -18,10 +18,10 @@ ENV CGO_ENABLED=1
 RUN go build -o /app/app ./cmd/tasks
 
 # Litestream
-FROM litestream/litestream:0.5.18-scratch@sha256:0ba1cdbb2d0be8876e27b1e646dc031309b7e3928e0ed91503ebaa73ff7e2c5d AS litestream
+FROM litestream/litestream:0.5.19-scratch@sha256:13ad722125cd60391a24fc762fca52edcfe5b57330f4f16e94af0ea1f8b071fe AS litestream
 
 # sqldef
-FROM sqldef/sqlite3def:3.11.30@sha256:87110de34d00e9bb7d607656f4bd0afe27890696755a721a5037c079ff86c6c7 AS sqldef
+FROM sqldef/sqlite3def:3.11.31@sha256:67f7a2a42b199e921e31db46942aea91f6c13a4e92b0d6555eb14c3f6a5be593 AS sqldef
 
 # Main
 FROM debian:trixie-20261123-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0
