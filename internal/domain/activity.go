@@ -12,6 +12,11 @@ type Activity struct {
 	createdAt time.Time
 }
 
+const (
+	ActivityKindTask    = "task"
+	ActivityKindAccount = "account"
+)
+
 func NewActivity(user *User, kind, message string, createdAt time.Time) (Activity, error) {
 	if user == nil {
 		return Activity{}, ErrActivityUserRequired

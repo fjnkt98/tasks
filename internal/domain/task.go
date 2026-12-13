@@ -2,7 +2,9 @@ package domain
 
 import (
 	"fmt"
+	"slices"
 	"strings"
+	"time"
 )
 
 type TaskStatus string
@@ -21,11 +23,13 @@ func ParseTaskStatus(s string) (TaskStatus, error) {
 	}
 }
 
+//nolint:recvcheck // value receivers for reads (html/template); pointer receivers for mutations
 type Task struct {
-	id     int
-	user   *User
-	title  string
-	status TaskStatus
+	id         int
+	user       *User
+	title      string
+	status     TaskStatus
+	activities []Activity
 }
 
 func NewTask(id int, user *User, title string, status TaskStatus) (Task, error) {
@@ -40,10 +44,11 @@ func NewTask(id int, user *User, title string, status TaskStatus) (Task, error) 
 		return Task{}, err
 	}
 	return Task{
-		id:     id,
-		user:   user,
-		title:  title,
-		status: status,
+		id:         id,
+		user:       user,
+		title:      title,
+		status:     status,
+		activities: nil,
 	}, nil
 }
 
@@ -52,21 +57,47 @@ func (t Task) User() *User        { return t.user }
 func (t Task) Title() string      { return t.title }
 func (t Task) Status() TaskStatus { return t.status }
 
-func (t Task) WithTitle(title string) (Task, error) {
-	title = strings.TrimSpace(title)
-	if title == "" {
-		return Task{}, ErrEmptyTaskTitle
-	}
-	t.title = title
-	return t, nil
+func (t Task) Activities() []Activity {
+	return slices.Clone(t.activities)
 }
 
-func (t Task) WithStatus(status TaskStatus) (Task, error) {
-	if _, err := ParseTaskStatus(string(status)); err != nil {
-		return Task{}, err
+func (t *Task) ChangeTitle(title string) error {
+	title = strings.TrimSpace(title)
+	if title == "" {
+		return ErrEmptyTaskTitle
 	}
-	t.status = status
-	return t, nil
+	t.title = title
+	return t.recordActivity(fmt.Sprintf("edit task %d, title: %q", t.id, t.title))
+}
+
+func (t *Task) ChangeStatus(status string) error {
+	st, err := ParseTaskStatus(status)
+	if err != nil {
+		return err
+	}
+	t.status = st
+	action := "done"
+	if t.status == TaskStatusCreated {
+		action = "undone"
+	}
+	return t.recordActivity(fmt.Sprintf("%s task %d, %q", action, t.id, t.title))
+}
+
+func (t *Task) RecordAdded() error {
+	return t.recordActivity(fmt.Sprintf("add task %d, title: %q", t.id, t.title))
+}
+
+func (t *Task) RecordDeleted() error {
+	return t.recordActivity(fmt.Sprintf("delete task %d", t.id))
+}
+
+func (t *Task) recordActivity(message string) error {
+	event, err := NewActivity(t.user, ActivityKindTask, message, time.Time{})
+	if err != nil {
+		return err
+	}
+	t.activities = append(t.activities, event)
+	return nil
 }
 
 func (t Task) IsDone() bool {

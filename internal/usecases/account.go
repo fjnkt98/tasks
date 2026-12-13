@@ -71,11 +71,11 @@ func (u *accountUsecase) Signup(ctx context.Context, username string, password s
 	if err != nil {
 		return err
 	}
-	if _, err = u.users.Save(ctx, tx, user); err != nil {
+	if _, err = u.users.New(ctx, tx, user); err != nil {
 		if errors.Is(err, ErrUniqueConstraint) {
 			return ErrUserAlreadyExists
 		}
-		return fmt.Errorf("save user: %w", err)
+		return fmt.Errorf("new user: %w", err)
 	}
 
 	if err := tx.Commit(); err != nil {
@@ -113,17 +113,14 @@ func (u *accountUsecase) Signin(ctx context.Context, username string, password s
 	if err != nil {
 		return "", err
 	}
-	session, err = u.sessions.Save(ctx, tx, session)
-	if err != nil {
-		return "", fmt.Errorf("save session: %w", err)
-	}
-
-	activity, err := domain.NewActivity(&user, "account", "signin", time.Time{})
-	if err != nil {
+	if err := session.RecordSignIn(); err != nil {
 		return "", err
 	}
-	if err := u.activities.Save(ctx, tx, activity); err != nil {
-		return "", fmt.Errorf("save activity: %w", err)
+	if err := u.sessions.New(ctx, tx, session); err != nil {
+		return "", fmt.Errorf("new session: %w", err)
+	}
+	if err := saveEvents(ctx, tx, u.activities, session.Activities()); err != nil {
+		return "", err
 	}
 
 	if err := tx.Commit(); err != nil {
@@ -174,24 +171,18 @@ func (u *accountUsecase) ChangePassword(ctx context.Context, userID int, passwor
 		return fmt.Errorf("find user by id: %w", err)
 	}
 
-	user, err = user.WithDigest(string(digest))
-	if err != nil {
+	if err := user.ChangePassword(string(digest)); err != nil {
 		return err
 	}
-	if _, err := u.users.Save(ctx, tx, user); err != nil {
+	if err := u.users.Save(ctx, tx, user); err != nil {
 		return fmt.Errorf("save user: %w", err)
 	}
 
 	if _, err := u.sessions.DeleteByUserID(ctx, tx, userID); err != nil {
 		return fmt.Errorf("delete session by user id: %w", err)
 	}
-
-	activity, err := domain.NewActivity(&user, "account", "change password", time.Time{})
-	if err != nil {
+	if err := saveEvents(ctx, tx, u.activities, user.Activities()); err != nil {
 		return err
-	}
-	if err := u.activities.Save(ctx, tx, activity); err != nil {
-		return fmt.Errorf("save activity: %w", err)
 	}
 
 	if err := tx.Commit(); err != nil {
@@ -222,12 +213,11 @@ func (u *accountUsecase) Signout(ctx context.Context, token string) error {
 	}
 
 	if ok {
-		activity, err := domain.NewActivity(session.User(), "account", "signout", time.Time{})
-		if err != nil {
+		if err := session.RecordSignOut(); err != nil {
 			return err
 		}
-		if err := u.activities.Save(ctx, tx, activity); err != nil {
-			return fmt.Errorf("save activity: %w", err)
+		if err := saveEvents(ctx, tx, u.activities, session.Activities()); err != nil {
+			return err
 		}
 	}
 

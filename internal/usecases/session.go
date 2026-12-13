@@ -64,11 +64,11 @@ func (u *sessionUsecase) Continue(ctx context.Context, token string) (*CurrentSe
 
 	user := session.User()
 	if user == nil {
-		return nil, fmt.Errorf("session user is missing")
+		return nil, domain.ErrSessionUserRequired
 	}
 
-	session = session.WithExpiresAt(now.Add(24 * time.Hour))
-	if _, err := u.sessions.Save(ctx, tx, session); err != nil {
+	session.SetExpiresAt(now.Add(24 * time.Hour))
+	if err := u.sessions.Save(ctx, tx, session); err != nil {
 		return nil, fmt.Errorf("save session: %w", err)
 	}
 

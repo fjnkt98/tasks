@@ -24,7 +24,7 @@ var _ usecases.ActivityRepository = &activityRepository{}
 func (r *activityRepository) Save(ctx context.Context, db usecases.DBTX, activity domain.Activity) error {
 	user := activity.User()
 	if user == nil {
-		return fmt.Errorf("activity user is required")
+		return domain.ErrActivityUserRequired
 	}
 	q := "INSERT INTO activities (user_id, kind, message) VALUES (?, ?, ?)"
 	_, err := db.ExecContext(ctx, q, user.ID(), activity.Kind(), activity.Message())

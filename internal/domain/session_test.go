@@ -99,7 +99,7 @@ func TestSessionExpired(t *testing.T) {
 	}
 }
 
-func TestSessionWithExpiresAt(t *testing.T) {
+func TestSessionSetExpiresAt(t *testing.T) {
 	t.Parallel()
 
 	user, err := domain.NewUser(1, "alice", "digest")
@@ -110,7 +110,6 @@ func TestSessionWithExpiresAt(t *testing.T) {
 	session, err := domain.NewSession(&user, "tok", old)
 	require.NoError(t, err)
 
-	got := session.WithExpiresAt(next)
-	assert.True(t, got.ExpiresAt().Equal(next))
-	assert.True(t, session.ExpiresAt().Equal(old))
+	session.SetExpiresAt(next)
+	assert.True(t, session.ExpiresAt().Equal(next))
 }

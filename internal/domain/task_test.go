@@ -51,8 +51,8 @@ func TestNewTask(t *testing.T) {
 			name:      "ng: タイトルが空だとタスクを作れない",
 			user:      &user,
 			title:     "   ",
-			status:    domain.TaskStatusCreated,
 			wantTitle: "",
+			status:    domain.TaskStatusCreated,
 			wantErr:   domain.ErrEmptyTaskTitle,
 		},
 		{
@@ -81,12 +81,10 @@ func TestNewTask(t *testing.T) {
 	}
 }
 
-func TestTaskWithTitle(t *testing.T) {
+func TestTaskChangeTitle(t *testing.T) {
 	t.Parallel()
 
 	user, err := domain.NewUser(1, "alice", "digest")
-	require.NoError(t, err)
-	task, err := domain.NewTask(1, &user, "old", domain.TaskStatusCreated)
 	require.NoError(t, err)
 
 	tests := []struct {
@@ -118,47 +116,50 @@ func TestTaskWithTitle(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			got, err := task.WithTitle(tt.title)
+			task, err := domain.NewTask(1, &user, "old", domain.TaskStatusCreated)
+			require.NoError(t, err)
+
+			err = task.ChangeTitle(tt.title)
 			if tt.wantErr != nil {
 				require.ErrorIs(t, err, tt.wantErr)
+				assert.Equal(t, "old", task.Title())
+				assert.Empty(t, task.Activities())
 				return
 			}
 			require.NoError(t, err)
-			assert.Equal(t, tt.want, got.Title())
-			assert.Equal(t, "old", task.Title())
+			assert.Equal(t, tt.want, task.Title())
+			require.Len(t, task.Activities(), 1)
 		})
 	}
 }
 
-func TestTaskWithStatus(t *testing.T) {
+func TestTaskChangeStatus(t *testing.T) {
 	t.Parallel()
 
 	user, err := domain.NewUser(1, "alice", "digest")
 	require.NoError(t, err)
-	task, err := domain.NewTask(1, &user, "title", domain.TaskStatusCreated)
-	require.NoError(t, err)
 
 	tests := []struct {
 		name    string
-		status  domain.TaskStatus
+		status  string
 		want    domain.TaskStatus
 		wantErr error
 	}{
 		{
 			name:    "ok: done に更新できる",
-			status:  domain.TaskStatusDone,
+			status:  "done",
 			want:    domain.TaskStatusDone,
 			wantErr: nil,
 		},
 		{
 			name:    "ok: created に戻せる",
-			status:  domain.TaskStatusCreated,
+			status:  "created",
 			want:    domain.TaskStatusCreated,
 			wantErr: nil,
 		},
 		{
 			name:    "ng: 不正なステータスには更新できない",
-			status:  domain.TaskStatus("bogus"),
+			status:  "bogus",
 			want:    "",
 			wantErr: domain.ErrInvalidTaskStatus,
 		},
@@ -167,14 +168,23 @@ func TestTaskWithStatus(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			got, err := task.WithStatus(tt.status)
+			initial := domain.TaskStatusDone
+			if tt.status == "done" || tt.wantErr != nil {
+				initial = domain.TaskStatusCreated
+			}
+			task, err := domain.NewTask(1, &user, "title", initial)
+			require.NoError(t, err)
+
+			err = task.ChangeStatus(tt.status)
 			if tt.wantErr != nil {
 				require.ErrorIs(t, err, tt.wantErr)
+				assert.Equal(t, initial, task.Status())
+				assert.Empty(t, task.Activities())
 				return
 			}
 			require.NoError(t, err)
-			assert.Equal(t, tt.want, got.Status())
-			assert.Equal(t, domain.TaskStatusCreated, task.Status())
+			assert.Equal(t, tt.want, task.Status())
+			require.Len(t, task.Activities(), 1)
 		})
 	}
 }

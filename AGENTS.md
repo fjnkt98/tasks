@@ -10,13 +10,13 @@ Prefer self-explanatory code over narrative comments. Documentation comments (in
 
 ## Layout (clean architecture)
 
-Dependency direction is inward: `controllers → usecases → domain`, and `repositories` implements ports defined in `usecases`. Controllers render through `views`. `domain` has no I/O. Package directories are plural except `domain` and `schema`.
+Dependency direction is inward: `controllers → usecases → domain`, and `repositories` implements ports defined in `usecases` (so `repositories → usecases` is intentional). Controllers render through `views`. `domain` has no I/O. Package directories are plural except `domain` and `schema`.
 
 ```
 cmd/tasks/                 # process entrypoint (calls apps)
 internal/
-  domain/                  # pure, immutable value objects (no I/O)
-  usecases/                # orchestration + repository ports (Save domain objects)
+  domain/                  # pure domain objects (no I/O)
+  usecases/                # orchestration + repository ports (New/Save domain objects)
   repositories/            # SQLite implementations of usecase ports
   apps/                    # composition root (wires repositories + usecases + controllers)
   controllers/             # HTTP controllers (request/response only)
@@ -27,9 +27,13 @@ e2e/                       # HTTP+DB end-to-end tests
 tools/                     # repo tooling (e.g. nodoccomments)
 ```
 
-Domain objects are immutable: fields are unexported, and changes go through methods that return a new value (for example `WithTitle`). Repository ports accept/return domain objects (`Save`, `Find*`). Do not import `controllers`, `views`, or `repositories` from `domain` or `usecases` (except that `repositories` implements `usecases` ports). Only `apps` composes them.
+Domain object fields stay unexported. Mutating behavior uses pointer-receiver methods that update the object in place and append domain events when applicable (for example `ChangeTitle`, `GrantRole`, `Session.RecordSignIn`). Do not add silent setters such as `WithTitle` that change state without recording activities. Repository ports use `New` (insert; returns the persisted object when DB assigns identity) and `Save` (update existing; error only), plus `Find*` readers. Do not import `controllers`, `views`, or `repositories` from `domain` or `usecases` (except that `repositories` implements `usecases` ports). Only `apps` composes them.
 
 Import direction is enforced by `depguard` in `.golangci.yml` (run via `mise run lint:go` / CI). Reverse or sideways dependencies between these packages fail lint. `domain` is also forbidden from importing I/O packages (`database/sql`, `net/*`, `os/*`, `log/*`, drivers, etc.).
+
+Domain logic and domain events live in `domain`. Aggregates keep an unexported `activities` slice; mutating methods append to it. Usecases only load domain objects, call domain methods, persist those objects, then save `obj.Activities()` via `saveEvents` — they do not decide business outcomes or construct events.
+
+Do not use bare `fmt.Errorf("…")` with nothing to wrap. When there is a cause, wrap it with `%w` (for example `fmt.Errorf("execute: %w", err)`). When there is no cause, return or wrap a project sentinel (`domain.ErrValidation`, `usecases.ErrNotFound`, `usecases.ErrInvalidArgument`, …).
 
 ## Testing
 
