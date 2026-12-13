@@ -35,7 +35,7 @@ Domain logic and domain events live in `domain`. Aggregates keep an unexported `
 
 Do not use bare `fmt.Errorf("…")` with nothing to wrap. When there is a cause, wrap it with `%w` (for example `fmt.Errorf("execute: %w", err)`). When there is no cause, return or wrap a project sentinel (`domain.ErrValidation`, `usecases.ErrNotFound`, `usecases.ErrInvalidArgument`, …).
 
-Usecases run transactional work through `withTx` / `withTxErr`. The callback is the transaction boundary: success commits, error rolls back, and results come from the callback return value. Do not write `BeginTx` / `defer Rollback` / `Commit` in usecase methods.
+Usecases run transactional work through `withTx` / `withTxErr`. The callback is the transaction boundary: success commits, error rolls back, and results come from the callback return value. Do not write `BeginTx` / `defer Rollback` / `Commit` in usecase methods. `withTx` itself uses `defer tx.Rollback()` so a failed callback, a failed `Commit`, or a panic still releases the transaction.
 
 ## Testing
 

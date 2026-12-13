@@ -3,7 +3,6 @@ package usecases
 import (
 	"context"
 	"database/sql"
-	"errors"
 	"fmt"
 )
 
@@ -14,12 +13,10 @@ func withTx[T any](ctx context.Context, db *sql.DB, fn func(*sql.Tx) (T, error))
 	if err != nil {
 		return zero, fmt.Errorf("begin transaction: %w", err)
 	}
+	defer tx.Rollback() //nolint:errcheck // rollback errors after Commit are expected
 
 	result, err := fn(tx)
 	if err != nil {
-		if rbErr := tx.Rollback(); rbErr != nil {
-			return zero, errors.Join(err, fmt.Errorf("rollback transaction: %w", rbErr))
-		}
 		return zero, err
 	}
 
