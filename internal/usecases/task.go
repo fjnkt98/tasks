@@ -68,139 +68,97 @@ func (u *taskUsecase) Get(ctx context.Context, userID int, id int) (domain.Task,
 }
 
 func (u *taskUsecase) Add(ctx context.Context, userID int, title string) (domain.Task, error) {
-	tx, err := u.db.BeginTx(ctx, nil)
-	if err != nil {
-		return domain.Task{}, fmt.Errorf("begin transaction: %w", err)
-	}
-	defer tx.Rollback() //nolint:errcheck // rollback errors after Commit are expected
+	return withTx(ctx, u.db, func(tx *sql.Tx) (domain.Task, error) {
+		user, err := u.users.FindByID(ctx, tx, userID)
+		if err != nil {
+			return domain.Task{}, fmt.Errorf("find user: %w", err)
+		}
 
-	user, err := u.users.FindByID(ctx, tx, userID)
-	if err != nil {
-		return domain.Task{}, fmt.Errorf("find user: %w", err)
-	}
+		task, err := domain.NewTask(0, &user, title, domain.TaskStatusCreated)
+		if err != nil {
+			return domain.Task{}, err
+		}
+		task, err = u.tasks.New(ctx, tx, task)
+		if err != nil {
+			return domain.Task{}, fmt.Errorf("new task: %w", err)
+		}
+		if err := task.RecordAdded(); err != nil {
+			return domain.Task{}, err
+		}
+		if err := saveEvents(ctx, tx, u.activities, task.Activities()); err != nil {
+			return domain.Task{}, err
+		}
 
-	task, err := domain.NewTask(0, &user, title, domain.TaskStatusCreated)
-	if err != nil {
-		return domain.Task{}, err
-	}
-	task, err = u.tasks.New(ctx, tx, task)
-	if err != nil {
-		return domain.Task{}, fmt.Errorf("new task: %w", err)
-	}
-	if err := task.RecordAdded(); err != nil {
-		return domain.Task{}, err
-	}
-	if err := saveEvents(ctx, tx, u.activities, task.Activities()); err != nil {
-		return domain.Task{}, err
-	}
-
-	if err := tx.Commit(); err != nil {
-		return domain.Task{}, fmt.Errorf("commit transaction: %w", err)
-	}
-
-	return task, nil
+		return task, nil
+	})
 }
 
 func (u *taskUsecase) UpdateTitle(ctx context.Context, userID int, id int, title string) (domain.Task, error) {
-	tx, err := u.db.BeginTx(ctx, nil)
-	if err != nil {
-		return domain.Task{}, fmt.Errorf("begin transaction: %w", err)
-	}
-	defer tx.Rollback() //nolint:errcheck // rollback errors after Commit are expected
+	return withTx(ctx, u.db, func(tx *sql.Tx) (domain.Task, error) {
+		task, err := u.tasks.FindByID(ctx, tx, userID, id)
+		if err != nil {
+			return domain.Task{}, fmt.Errorf("find task: %w", err)
+		}
 
-	task, err := u.tasks.FindByID(ctx, tx, userID, id)
-	if err != nil {
-		return domain.Task{}, fmt.Errorf("find task: %w", err)
-	}
+		if err := task.ChangeTitle(title); err != nil {
+			return domain.Task{}, err
+		}
+		if err := u.tasks.Save(ctx, tx, task); err != nil {
+			return domain.Task{}, fmt.Errorf("save task: %w", err)
+		}
+		if err := saveEvents(ctx, tx, u.activities, task.Activities()); err != nil {
+			return domain.Task{}, err
+		}
 
-	if err := task.ChangeTitle(title); err != nil {
-		return domain.Task{}, err
-	}
-	if err := u.tasks.Save(ctx, tx, task); err != nil {
-		return domain.Task{}, fmt.Errorf("save task: %w", err)
-	}
-	if err := saveEvents(ctx, tx, u.activities, task.Activities()); err != nil {
-		return domain.Task{}, err
-	}
-
-	if err := tx.Commit(); err != nil {
-		return domain.Task{}, fmt.Errorf("commit transaction: %w", err)
-	}
-
-	return task, nil
+		return task, nil
+	})
 }
 
 func (u *taskUsecase) UpdateStatus(ctx context.Context, userID int, id int, status string) (domain.Task, error) {
-	tx, err := u.db.BeginTx(ctx, nil)
-	if err != nil {
-		return domain.Task{}, fmt.Errorf("begin transaction: %w", err)
-	}
-	defer tx.Rollback() //nolint:errcheck // rollback errors after Commit are expected
+	return withTx(ctx, u.db, func(tx *sql.Tx) (domain.Task, error) {
+		task, err := u.tasks.FindByID(ctx, tx, userID, id)
+		if err != nil {
+			return domain.Task{}, fmt.Errorf("find task: %w", err)
+		}
 
-	task, err := u.tasks.FindByID(ctx, tx, userID, id)
-	if err != nil {
-		return domain.Task{}, fmt.Errorf("find task: %w", err)
-	}
+		if err := task.ChangeStatus(status); err != nil {
+			return domain.Task{}, err
+		}
+		if err := u.tasks.Save(ctx, tx, task); err != nil {
+			return domain.Task{}, fmt.Errorf("save task: %w", err)
+		}
+		if err := saveEvents(ctx, tx, u.activities, task.Activities()); err != nil {
+			return domain.Task{}, err
+		}
 
-	if err := task.ChangeStatus(status); err != nil {
-		return domain.Task{}, err
-	}
-	if err := u.tasks.Save(ctx, tx, task); err != nil {
-		return domain.Task{}, fmt.Errorf("save task: %w", err)
-	}
-	if err := saveEvents(ctx, tx, u.activities, task.Activities()); err != nil {
-		return domain.Task{}, err
-	}
-
-	if err := tx.Commit(); err != nil {
-		return domain.Task{}, fmt.Errorf("commit transaction: %w", err)
-	}
-
-	return task, nil
+		return task, nil
+	})
 }
 
 func (u *taskUsecase) Delete(ctx context.Context, userID int, id int) error {
-	tx, err := u.db.BeginTx(ctx, nil)
-	if err != nil {
-		return fmt.Errorf("begin transaction: %w", err)
-	}
-	defer tx.Rollback() //nolint:errcheck // rollback errors after Commit are expected
-
-	task, err := u.tasks.FindByID(ctx, tx, userID, id)
-	if err != nil {
-		if errors.Is(err, ErrNotFound) {
-			if err := tx.Commit(); err != nil {
-				return fmt.Errorf("commit transaction: %w", err)
+	return withTxErr(ctx, u.db, func(tx *sql.Tx) error {
+		task, err := u.tasks.FindByID(ctx, tx, userID, id)
+		if err != nil {
+			if errors.Is(err, ErrNotFound) {
+				return nil
 			}
+			return fmt.Errorf("find task: %w", err)
+		}
+
+		if err := task.RecordDeleted(); err != nil {
+			return err
+		}
+
+		ok, err := u.tasks.Delete(ctx, tx, userID, id)
+		if err != nil {
+			return fmt.Errorf("delete task: %w", err)
+		}
+		if !ok {
 			return nil
 		}
-		return fmt.Errorf("find task: %w", err)
-	}
 
-	if err := task.RecordDeleted(); err != nil {
-		return err
-	}
-
-	ok, err := u.tasks.Delete(ctx, tx, userID, id)
-	if err != nil {
-		return fmt.Errorf("delete task: %w", err)
-	}
-	if !ok {
-		if err := tx.Commit(); err != nil {
-			return fmt.Errorf("commit transaction: %w", err)
-		}
-		return nil
-	}
-
-	if err := saveEvents(ctx, tx, u.activities, task.Activities()); err != nil {
-		return err
-	}
-
-	if err := tx.Commit(); err != nil {
-		return fmt.Errorf("commit transaction: %w", err)
-	}
-
-	return nil
+		return saveEvents(ctx, tx, u.activities, task.Activities())
+	})
 }
 
 func (u *taskUsecase) Count(ctx context.Context, userID int, status string) (int, error) {

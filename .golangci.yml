@@ -316,6 +316,10 @@ linters:
         text: "blank-imports"
         linters:
           - revive
+      - path: internal/usecases/tx_test\.go
+        text: "blank-imports"
+        linters:
+          - revive
       # Shutdown helpers intentionally use a fresh timeout context.
       - path: cmd/tasks/main\.go
         text: "Non-inherited new context|Function `setup\\$1`"

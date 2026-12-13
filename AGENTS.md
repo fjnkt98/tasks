@@ -35,6 +35,8 @@ Domain logic and domain events live in `domain`. Aggregates keep an unexported `
 
 Do not use bare `fmt.Errorf("…")` with nothing to wrap. When there is a cause, wrap it with `%w` (for example `fmt.Errorf("execute: %w", err)`). When there is no cause, return or wrap a project sentinel (`domain.ErrValidation`, `usecases.ErrNotFound`, `usecases.ErrInvalidArgument`, …).
 
+Usecases run transactional work through `withTx` / `withTxErr`. The callback is the transaction boundary: success commits, error rolls back, and results come from the callback return value. Do not write `BeginTx` / `defer Rollback` / `Commit` in usecase methods. `withTx` itself uses `defer tx.Rollback()` so a failed callback, a failed `Commit`, or a panic still releases the transaction.
+
 ## Testing
 
 Before and during clean-architecture work, prefer **E2E tests** that exercise real HTTP endpoints (request/response shape, status, redirects, cookies) against a real SQLite DB and assert durable writes. Layer unit tests (repositories / usecases / middleware in isolation) are not the source of truth for refactor safety; do not rely on them to prove endpoint or persistence compatibility.

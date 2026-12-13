@@ -61,28 +61,19 @@ func (u *accountUsecase) Signup(ctx context.Context, username string, password s
 		return fmt.Errorf("generate digest: %w", err)
 	}
 
-	tx, err := u.db.BeginTx(ctx, nil)
-	if err != nil {
-		return fmt.Errorf("begin transaction: %w", err)
-	}
-	defer tx.Rollback() //nolint:errcheck // rollback errors after Commit are expected
-
-	user, err := domain.NewUser(0, username, string(digest))
-	if err != nil {
-		return err
-	}
-	if _, err = u.users.New(ctx, tx, user); err != nil {
-		if errors.Is(err, ErrUniqueConstraint) {
-			return ErrUserAlreadyExists
+	return withTxErr(ctx, u.db, func(tx *sql.Tx) error {
+		user, err := domain.NewUser(0, username, string(digest))
+		if err != nil {
+			return err
 		}
-		return fmt.Errorf("new user: %w", err)
-	}
-
-	if err := tx.Commit(); err != nil {
-		return fmt.Errorf("commit transaction: %w", err)
-	}
-
-	return nil
+		if _, err = u.users.New(ctx, tx, user); err != nil {
+			if errors.Is(err, ErrUniqueConstraint) {
+				return ErrUserAlreadyExists
+			}
+			return fmt.Errorf("new user: %w", err)
+		}
+		return nil
+	})
 }
 
 func (u *accountUsecase) Signin(ctx context.Context, username string, password string) (string, error) {
@@ -103,31 +94,22 @@ func (u *accountUsecase) Signin(ctx context.Context, username string, password s
 		return "", ErrInvalidCredentials
 	}
 
-	tx, err := u.db.BeginTx(ctx, nil)
-	if err != nil {
-		return "", fmt.Errorf("begin transaction: %w", err)
-	}
-	defer tx.Rollback() //nolint:errcheck // rollback errors after Commit are expected
-
-	session, err := domain.NewSession(&user, NewSessionToken(), time.Now().Add(24*time.Hour))
-	if err != nil {
-		return "", err
-	}
-	if err := session.RecordSignIn(); err != nil {
-		return "", err
-	}
-	if err := u.sessions.New(ctx, tx, session); err != nil {
-		return "", fmt.Errorf("new session: %w", err)
-	}
-	if err := saveEvents(ctx, tx, u.activities, session.Activities()); err != nil {
-		return "", err
-	}
-
-	if err := tx.Commit(); err != nil {
-		return "", fmt.Errorf("commit transaction: %w", err)
-	}
-
-	return session.Token(), nil
+	return withTx(ctx, u.db, func(tx *sql.Tx) (string, error) {
+		session, err := domain.NewSession(&user, NewSessionToken(), time.Now().Add(24*time.Hour))
+		if err != nil {
+			return "", err
+		}
+		if err := session.RecordSignIn(); err != nil {
+			return "", err
+		}
+		if err := u.sessions.New(ctx, tx, session); err != nil {
+			return "", fmt.Errorf("new session: %w", err)
+		}
+		if err := saveEvents(ctx, tx, u.activities, session.Activities()); err != nil {
+			return "", err
+		}
+		return session.Token(), nil
+	})
 }
 
 func (u *accountUsecase) ChangePassword(ctx context.Context, userID int, password string, newPassword string) error {
@@ -157,75 +139,53 @@ func (u *accountUsecase) ChangePassword(ctx context.Context, userID int, passwor
 		return fmt.Errorf("generate digest for new password: %w", err)
 	}
 
-	tx, err := u.db.BeginTx(ctx, nil)
-	if err != nil {
-		return fmt.Errorf("begin transaction: %w", err)
-	}
-	defer tx.Rollback() //nolint:errcheck // rollback errors after Commit are expected
-
-	user, err = u.users.FindByID(ctx, tx, userID)
-	if err != nil {
-		if errors.Is(err, ErrNotFound) {
-			return ErrInvalidCredentials
+	return withTxErr(ctx, u.db, func(tx *sql.Tx) error {
+		user, err := u.users.FindByID(ctx, tx, userID)
+		if err != nil {
+			if errors.Is(err, ErrNotFound) {
+				return ErrInvalidCredentials
+			}
+			return fmt.Errorf("find user by id: %w", err)
 		}
-		return fmt.Errorf("find user by id: %w", err)
-	}
 
-	if err := user.ChangePassword(string(digest)); err != nil {
-		return err
-	}
-	if err := u.users.Save(ctx, tx, user); err != nil {
-		return fmt.Errorf("save user: %w", err)
-	}
+		if err := user.ChangePassword(string(digest)); err != nil {
+			return err
+		}
+		if err := u.users.Save(ctx, tx, user); err != nil {
+			return fmt.Errorf("save user: %w", err)
+		}
 
-	if _, err := u.sessions.DeleteByUserID(ctx, tx, userID); err != nil {
-		return fmt.Errorf("delete session by user id: %w", err)
-	}
-	if err := saveEvents(ctx, tx, u.activities, user.Activities()); err != nil {
-		return err
-	}
-
-	if err := tx.Commit(); err != nil {
-		return fmt.Errorf("commit transaction: %w", err)
-	}
-
-	return nil
+		if _, err := u.sessions.DeleteByUserID(ctx, tx, userID); err != nil {
+			return fmt.Errorf("delete session by user id: %w", err)
+		}
+		return saveEvents(ctx, tx, u.activities, user.Activities())
+	})
 }
 
 func (u *accountUsecase) Signout(ctx context.Context, token string) error {
-	tx, err := u.db.BeginTx(ctx, nil)
-	if err != nil {
-		return fmt.Errorf("begin transaction: %w", err)
-	}
-	defer tx.Rollback() //nolint:errcheck // rollback errors after Commit are expected
+	return withTxErr(ctx, u.db, func(tx *sql.Tx) error {
+		session, err := u.sessions.FindByToken(ctx, tx, token)
+		if err != nil {
+			if errors.Is(err, ErrNotFound) {
+				return nil
+			}
+			return fmt.Errorf("find session by token: %w", err)
+		}
 
-	session, err := u.sessions.FindByToken(ctx, tx, token)
-	if err != nil {
-		if errors.Is(err, ErrNotFound) {
+		ok, err := u.sessions.DeleteByToken(ctx, tx, token)
+		if err != nil {
+			return fmt.Errorf("delete session by token: %w", err)
+		}
+
+		if !ok {
 			return nil
 		}
-		return fmt.Errorf("find session by token: %w", err)
-	}
 
-	ok, err := u.sessions.DeleteByToken(ctx, tx, token)
-	if err != nil {
-		return fmt.Errorf("delete session by token: %w", err)
-	}
-
-	if ok {
 		if err := session.RecordSignOut(); err != nil {
 			return err
 		}
-		if err := saveEvents(ctx, tx, u.activities, session.Activities()); err != nil {
-			return err
-		}
-	}
-
-	if err := tx.Commit(); err != nil {
-		return fmt.Errorf("commit transaction: %w", err)
-	}
-
-	return nil
+		return saveEvents(ctx, tx, u.activities, session.Activities())
+	})
 }
 
 func (u *accountUsecase) Delete(ctx context.Context, userID int, password string) error {
@@ -246,23 +206,14 @@ func (u *accountUsecase) Delete(ctx context.Context, userID int, password string
 		return ErrInvalidCredentials
 	}
 
-	tx, err := u.db.BeginTx(ctx, nil)
-	if err != nil {
-		return fmt.Errorf("begin transaction: %w", err)
-	}
-	defer tx.Rollback() //nolint:errcheck // rollback errors after Commit are expected
-
-	ok, err := u.users.Delete(ctx, tx, userID)
-	if err != nil {
-		return fmt.Errorf("delete user: %w", err)
-	}
-	if !ok {
-		return ErrInvalidCredentials
-	}
-
-	if err := tx.Commit(); err != nil {
-		return fmt.Errorf("commit transaction: %w", err)
-	}
-
-	return nil
+	return withTxErr(ctx, u.db, func(tx *sql.Tx) error {
+		ok, err := u.users.Delete(ctx, tx, userID)
+		if err != nil {
+			return fmt.Errorf("delete user: %w", err)
+		}
+		if !ok {
+			return ErrInvalidCredentials
+		}
+		return nil
+	})
 }
