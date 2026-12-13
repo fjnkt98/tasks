@@ -99,59 +99,35 @@ func (u *userUsecase) Get(ctx context.Context, id int) (*UserDetail, error) {
 }
 
 func (u *userUsecase) GrantRole(ctx context.Context, userID int, role string) error {
-	tx, err := u.db.BeginTx(ctx, nil)
-	if err != nil {
-		return fmt.Errorf("begin transaction: %w", err)
-	}
-	defer tx.Rollback() //nolint:errcheck // rollback errors after Commit are expected
+	return withTxErr(ctx, u.db, func(tx *sql.Tx) error {
+		user, err := u.users.FindByID(ctx, tx, userID)
+		if err != nil {
+			return fmt.Errorf("find user: %w", err)
+		}
 
-	user, err := u.users.FindByID(ctx, tx, userID)
-	if err != nil {
-		return fmt.Errorf("find user: %w", err)
-	}
-
-	if err := user.GrantRole(domain.Role(role)); err != nil {
-		return err
-	}
-	if err := u.users.Save(ctx, tx, user); err != nil {
-		return fmt.Errorf("save user: %w", err)
-	}
-	if err := saveEvents(ctx, tx, u.activities, user.Activities()); err != nil {
-		return err
-	}
-
-	if err := tx.Commit(); err != nil {
-		return fmt.Errorf("commit transaction: %w", err)
-	}
-
-	return nil
+		if err := user.GrantRole(domain.Role(role)); err != nil {
+			return err
+		}
+		if err := u.users.Save(ctx, tx, user); err != nil {
+			return fmt.Errorf("save user: %w", err)
+		}
+		return saveEvents(ctx, tx, u.activities, user.Activities())
+	})
 }
 
 func (u *userUsecase) RevokeRole(ctx context.Context, userID int, role string) error {
-	tx, err := u.db.BeginTx(ctx, nil)
-	if err != nil {
-		return fmt.Errorf("begin transaction: %w", err)
-	}
-	defer tx.Rollback() //nolint:errcheck // rollback errors after Commit are expected
+	return withTxErr(ctx, u.db, func(tx *sql.Tx) error {
+		user, err := u.users.FindByID(ctx, tx, userID)
+		if err != nil {
+			return fmt.Errorf("find user: %w", err)
+		}
 
-	user, err := u.users.FindByID(ctx, tx, userID)
-	if err != nil {
-		return fmt.Errorf("find user: %w", err)
-	}
-
-	if err := user.RevokeRole(domain.Role(role)); err != nil {
-		return err
-	}
-	if err := u.users.Save(ctx, tx, user); err != nil {
-		return fmt.Errorf("save user: %w", err)
-	}
-	if err := saveEvents(ctx, tx, u.activities, user.Activities()); err != nil {
-		return err
-	}
-
-	if err := tx.Commit(); err != nil {
-		return fmt.Errorf("commit transaction: %w", err)
-	}
-
-	return nil
+		if err := user.RevokeRole(domain.Role(role)); err != nil {
+			return err
+		}
+		if err := u.users.Save(ctx, tx, user); err != nil {
+			return fmt.Errorf("save user: %w", err)
+		}
+		return saveEvents(ctx, tx, u.activities, user.Activities())
+	})
 }

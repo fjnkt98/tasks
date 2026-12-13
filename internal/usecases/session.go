@@ -36,49 +36,53 @@ func NewSessionUsecase(db *sql.DB, sessions SessionRepository) *sessionUsecase {
 	}
 }
 
+type continueTxResult struct {
+	current *CurrentSession
+	invalid bool
+}
+
 func (u *sessionUsecase) Continue(ctx context.Context, token string) (*CurrentSession, error) {
-	tx, err := u.db.BeginTx(ctx, nil)
-	if err != nil {
-		return nil, fmt.Errorf("begin transaction: %w", err)
-	}
-	defer tx.Rollback() //nolint:errcheck // rollback errors after Commit are expected
+	result, err := withTx(ctx, u.db, func(tx *sql.Tx) (continueTxResult, error) {
+		session, err := u.sessions.FindByToken(ctx, tx, token)
+		if err != nil {
+			if errors.Is(err, ErrNotFound) {
+				return continueTxResult{current: nil, invalid: true}, nil
+			}
+			return continueTxResult{}, fmt.Errorf("find session by token: %w", err)
+		}
 
-	session, err := u.sessions.FindByToken(ctx, tx, token)
-	if err != nil {
-		if errors.Is(err, ErrNotFound) {
-			return nil, ErrSessionInvalid
+		now := time.Now()
+		if session.Expired(now) {
+			if _, err := u.sessions.DeleteByToken(ctx, tx, session.Token()); err != nil {
+				return continueTxResult{}, fmt.Errorf("delete session by token: %w", err)
+			}
+			return continueTxResult{current: nil, invalid: true}, nil
 		}
-		return nil, fmt.Errorf("find session by token: %w", err)
-	}
 
-	now := time.Now()
-	if session.Expired(now) {
-		if _, err := u.sessions.DeleteByToken(ctx, tx, session.Token()); err != nil {
-			return nil, fmt.Errorf("delete session by token: %w", err)
+		user := session.User()
+		if user == nil {
+			return continueTxResult{}, domain.ErrSessionUserRequired
 		}
-		if err := tx.Commit(); err != nil {
-			return nil, fmt.Errorf("commit transaction: %w", err)
+
+		session.SetExpiresAt(now.Add(24 * time.Hour))
+		if err := u.sessions.Save(ctx, tx, session); err != nil {
+			return continueTxResult{}, fmt.Errorf("save session: %w", err)
 		}
+
+		return continueTxResult{
+			current: &CurrentSession{
+				UserID:   user.ID(),
+				UserName: user.Name(),
+				Roles:    user.Roles(),
+			},
+			invalid: false,
+		}, nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	if result.invalid {
 		return nil, ErrSessionInvalid
 	}
-
-	user := session.User()
-	if user == nil {
-		return nil, domain.ErrSessionUserRequired
-	}
-
-	session.SetExpiresAt(now.Add(24 * time.Hour))
-	if err := u.sessions.Save(ctx, tx, session); err != nil {
-		return nil, fmt.Errorf("save session: %w", err)
-	}
-
-	if err := tx.Commit(); err != nil {
-		return nil, fmt.Errorf("commit transaction: %w", err)
-	}
-
-	return &CurrentSession{
-		UserID:   user.ID(),
-		UserName: user.Name(),
-		Roles:    user.Roles(),
-	}, nil
+	return result.current, nil
 }
