@@ -18,7 +18,7 @@ ENV CGO_ENABLED=1
 RUN go build -o /app/app ./cmd/tasks
 
 # Litestream
-FROM litestream/litestream:0.5.19-scratch@sha256:13ad722125cd60391a24fc762fca52edcfe5b57330f4f16e94af0ea1f8b071fe AS litestream
+FROM litestream/litestream:0.5.20-scratch@sha256:002a4907c4c9953f632908373a95ecd4f3342d76ab8cbc757e182de632aa77ae AS litestream
 
 # sqldef
 FROM sqldef/sqlite3def:3.11.31@sha256:67f7a2a42b199e921e31db46942aea91f6c13a4e92b0d6555eb14c3f6a5be593 AS sqldef
