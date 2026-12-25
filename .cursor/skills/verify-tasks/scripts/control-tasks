@@ -47,12 +47,25 @@ def free_port() -> int:
         return sock.getsockname()[1]
 
 
+def reap_pid(pid: int) -> None:
+    try:
+        os.waitpid(pid, os.WNOHANG)
+    except ChildProcessError:
+        return
+
+
 def pid_alive(pid: int) -> bool:
+    reap_pid(pid)
     try:
         os.kill(pid, 0)
     except OSError:
         return False
-    return True
+    try:
+        stat = Path(f"/proc/{pid}/stat").read_text()
+    except OSError:
+        return False
+    state = stat[stat.rfind(")") + 2]
+    return state != "Z"
 
 
 def stop_pid(pid: int) -> None:
@@ -61,10 +74,12 @@ def stop_pid(pid: int) -> None:
     os.kill(pid, signal.SIGTERM)
     for _ in range(25):
         if not pid_alive(pid):
+            reap_pid(pid)
             return
         time.sleep(0.1)
     if pid_alive(pid):
         os.kill(pid, signal.SIGKILL)
+        reap_pid(pid)
 
 
 def pid_path() -> Path:
@@ -231,6 +246,11 @@ def cmd_launch(_: argparse.Namespace) -> None:
         )
     except BaseException:
         stop_pid(proc.pid)
+        try:
+            proc.wait(timeout=1)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+            proc.wait(timeout=1)
         raise
     print(json.dumps({"ok": True, "base": base, "pid": proc.pid, "db": str(db_file)}))
 
