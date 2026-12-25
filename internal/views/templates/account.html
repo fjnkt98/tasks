@@ -10,7 +10,7 @@
 
     <div class="flex min-w-0 w-full flex-col max-w-md mx-auto">
       <h1 class="text-2xl font-bold text-primary my-2">
-        {{ .AccountName }} {{ if .IsAdmin }}(admin){{ end }}
+        {{ .AccountName }}{{ if .Privileged }} ({{ .PrivilegedLabel }}){{ end }}
       </h1>
 
       <div class="stats shadow my-4">
@@ -28,7 +28,7 @@
         <li>
           <h2 class="menu-title">Menu</h2>
           <ul>
-            {{ if .IsAdmin }}
+            {{ if .Privileged }}
             <li>
               <a href="/users" class="link link-hover">Users</a>
             </li>

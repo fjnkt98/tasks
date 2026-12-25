@@ -3,7 +3,9 @@ package controllers
 import (
 	"log/slog"
 	"net/http"
+	"strings"
 
+	"github.com/labstack/echo/v5"
 	"go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp"
 
 	"github.com/fjnkt98/tasks/internal/views"
@@ -19,16 +21,17 @@ type LayoutData struct {
 }
 
 func NewHandler(d Deps) http.Handler {
-	mux := http.NewServeMux()
+	e := echo.NewWithConfig(echo.Config{
+		HTTPErrorHandler: handleError,
+		Router: echo.NewRouter(echo.RouterConfig{
+			MethodNotAllowedHandler: methodNotAllowed,
+			OptionsMethodHandler:    methodNotAllowed,
+			AutoHandleHEAD:          true,
+		}),
+		NoGroupAutoRegister404Routes: true,
+	})
 
-	mux.Handle("GET /static/", http.FileServer(http.FS(views.Static())))
-
-	m := NewChainedMiddleware(
-		NewRecoveryMiddleware(),
-		NewCrossOriginProtectionMiddleware(),
-		NewByteLimitMiddleware(),
-		NewSessionMiddleware(d.Sessions),
-	)
+	e.GET("/static/*", echo.WrapHandler(http.FileServer(http.FS(views.Static()))))
 
 	index := NewIndexHandler()
 	signup := NewSignupHandler(d.Accounts)
@@ -40,49 +43,73 @@ func NewHandler(d Deps) http.Handler {
 	account := NewAccountHandler(d.Users)
 	users := NewUserHandler(d.Users)
 
-	mux.Handle("GET /", m(index))
-	mux.Handle("GET /account/signup", m(http.HandlerFunc(signup.Get)))
-	mux.Handle("POST /account/signup", m(http.HandlerFunc(signup.Post)))
-	mux.Handle("GET /account/signup/success", m(http.HandlerFunc(signup.Success)))
-	mux.Handle("GET /account/signin", m(http.HandlerFunc(signin.Get)))
-	mux.Handle("POST /account/signin", m(http.HandlerFunc(signin.Post)))
-	mux.Handle("GET /account/password_change/success", m(http.HandlerFunc(changePassword.Success)))
-	mux.Handle("GET /account/delete/success", m(http.HandlerFunc(deleteAccount.Success)))
+	public := e.Group("",
+		NewRecoveryMiddleware(),
+		NewCrossOriginProtectionMiddleware(),
+		NewByteLimitMiddleware(),
+		NewSessionMiddleware(d.Sessions),
+	)
+	public.GET("/*", index.Get)
+	public.GET("/account/signup", signup.Get)
+	public.POST("/account/signup", signup.Post)
+	public.GET("/account/signup/success", signup.Success)
+	public.GET("/account/signin", signin.Get)
+	public.POST("/account/signin", signin.Post)
+	public.GET("/account/password_change/success", changePassword.Success)
+	public.GET("/account/delete/success", deleteAccount.Success)
 
-	{
-		m := NewChainedMiddleware(
-			m,
-			NewSigninRequiredMiddleware(),
-		)
-		mux.Handle("POST /account/signout", m(http.HandlerFunc(signout.Post)))
+	signedIn := public.Group("", NewSigninRequiredMiddleware())
+	signedIn.POST("/account/signout", signout.Post)
+	signedIn.GET("/tasks", tasks.Index)
+	signedIn.GET("/tasks/:id", tasks.Show)
+	signedIn.GET("/tasks/:id/edit", tasks.Edit)
+	signedIn.POST("/tasks", tasks.Create)
+	signedIn.PUT("/tasks/:id/title", tasks.UpdateTitle)
+	signedIn.PUT("/tasks/:id/status", tasks.UpdateStatus)
+	signedIn.DELETE("/tasks/:id", tasks.Destroy)
+	signedIn.GET("/account/me", account.Get)
+	signedIn.GET("/account/password_change", changePassword.Get)
+	signedIn.POST("/account/password_change", changePassword.Post)
+	signedIn.GET("/account/delete", deleteAccount.Get)
+	signedIn.POST("/account/delete", deleteAccount.Post)
 
-		mux.Handle("GET /tasks", m(http.HandlerFunc(tasks.Index)))
-		mux.Handle("GET /tasks/{id}", m(http.HandlerFunc(tasks.Show)))
-		mux.Handle("GET /tasks/{id}/edit", m(http.HandlerFunc(tasks.Edit)))
-		mux.Handle("POST /tasks", m(http.HandlerFunc(tasks.Create)))
-		mux.Handle("PUT /tasks/{id}/title", m(http.HandlerFunc(tasks.UpdateTitle)))
-		mux.Handle("PUT /tasks/{id}/status", m(http.HandlerFunc(tasks.UpdateStatus)))
-		mux.Handle("DELETE /tasks/{id}", m(http.HandlerFunc(tasks.Destroy)))
+	privileged := signedIn.Group("", NewPrivilegedRequiredMiddleware())
+	privileged.GET("/users", users.Index)
+	privileged.GET("/users/:id", users.Show)
 
-		mux.Handle("GET /account/me", m(http.HandlerFunc(account.Get)))
-		mux.Handle("GET /account/password_change", m(http.HandlerFunc(changePassword.Get)))
-		mux.Handle("POST /account/password_change", m(http.HandlerFunc(changePassword.Post)))
-		mux.Handle("GET /account/delete", m(http.HandlerFunc(deleteAccount.Get)))
-		mux.Handle("POST /account/delete", m(http.HandlerFunc(deleteAccount.Post)))
+	return otelhttp.NewHandler(e, "http-request")
+}
+
+func methodNotAllowed(c *echo.Context) error {
+	if allow, ok := c.Get(echo.ContextKeyHeaderAllow).(string); ok {
+		c.Response().Header().Set(echo.HeaderAllow, strings.TrimPrefix(allow, http.MethodOptions+", "))
 	}
+	http.Error(c.Response(), http.StatusText(http.StatusMethodNotAllowed), http.StatusMethodNotAllowed)
+	return nil
+}
 
-	{
-		m := NewChainedMiddleware(
-			m,
-			NewSigninRequiredMiddleware(),
-			NewAdminRequiredMiddleware(),
-		)
-
-		mux.Handle("GET /users", m(http.HandlerFunc(users.Index)))
-		mux.Handle("GET /users/{id}", m(http.HandlerFunc(users.Show)))
+func handleError(c *echo.Context, err error) {
+	slog.ErrorContext(c.Request().Context(), "handle request", slog.Any("error", err))
+	if res, _ := echo.UnwrapResponse(c.Response()); res != nil && res.Committed {
+		return
 	}
+	if err := Error(c, ErrorCode500); err != nil {
+		slog.ErrorContext(c.Request().Context(), "write response", slog.Any("error", err))
+	}
+}
 
-	return otelhttp.NewHandler(mux, "http-request")
+func render(c *echo.Context, status int, name string, data any) error {
+	body, err := views.Render(name, data)
+	if err != nil {
+		slog.ErrorContext(c.Request().Context(), "render template", slog.Any("error", err))
+		return Error(c, ErrorCode500)
+	}
+	return c.Blob(status, "text/html; charset=utf-8", body)
+}
+
+func redirect(c *echo.Context, url string) error {
+	http.Redirect(c.Response(), c.Request(), url, http.StatusSeeOther)
+	return nil
 }
 
 type IndexHandler struct{}
@@ -91,24 +118,10 @@ func NewIndexHandler() *IndexHandler {
 	return &IndexHandler{}
 }
 
-func (h *IndexHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	data := LayoutData{
-		Authorized:  IsAuthorized(r.Context()),
-		AccountName: GetUserFromContext(r.Context()).Name,
-	}
-
-	body, err := views.Render("page/index", &data)
-	if err != nil {
-		slog.ErrorContext(r.Context(), "render template", slog.Any("error", err))
-		Error(w, r, ErrorCode500)
-		return
-	}
-
-	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-
-	w.WriteHeader(http.StatusOK)
-	if _, err := w.Write(body); err != nil {
-		slog.ErrorContext(r.Context(), "write response", slog.Any("error", err))
-		return
-	}
+func (h *IndexHandler) Get(c *echo.Context) error {
+	ctx := c.Request().Context()
+	return render(c, http.StatusOK, "page/index", &LayoutData{
+		Authorized:  IsAuthorized(ctx),
+		AccountName: GetUserFromContext(ctx).Name,
+	})
 }

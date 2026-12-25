@@ -6,9 +6,10 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/labstack/echo/v5"
+
 	"github.com/fjnkt98/tasks/internal/domain"
 	"github.com/fjnkt98/tasks/internal/usecases"
-	"github.com/fjnkt98/tasks/internal/views"
 )
 
 type TaskData struct {
@@ -30,7 +31,8 @@ func NewTaskHandler(tasks usecases.TaskUsecase) *TaskHandler {
 	}
 }
 
-func (h *TaskHandler) Index(w http.ResponseWriter, r *http.Request) {
+func (h *TaskHandler) Index(c *echo.Context) error {
+	r := c.Request()
 	user := GetUserFromContext(r.Context())
 
 	values := r.URL.Query()
@@ -64,8 +66,7 @@ func (h *TaskHandler) Index(w http.ResponseWriter, r *http.Request) {
 	tasks, err := h.tasks.List(r.Context(), user.ID, status, limit, page)
 	if err != nil {
 		slog.ErrorContext(r.Context(), "list tasks", slog.Any("error", err))
-		Error(w, r, ErrorCode500)
-		return
+		return Error(c, ErrorCode500)
 	}
 
 	data := TaskData{
@@ -83,226 +84,145 @@ func (h *TaskHandler) Index(w http.ResponseWriter, r *http.Request) {
 		data.LastIndex = -1
 	}
 
-	var body []byte
 	if IsHTMX(r) {
-		body, err = views.Render("partial/tasks", &data)
-	} else {
-		body, err = views.Render("page/tasks", &data)
+		return render(c, http.StatusOK, "partial/tasks", &data)
 	}
-
-	if err != nil {
-		slog.ErrorContext(r.Context(), "render template", slog.Any("error", err))
-		Error(w, r, ErrorCode500)
-		return
-	}
-
-	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-
-	w.WriteHeader(http.StatusOK)
-	if _, err := w.Write(body); err != nil {
-		slog.ErrorContext(r.Context(), "write response", slog.Any("error", err))
-		return
-	}
+	return render(c, http.StatusOK, "page/tasks", &data)
 }
 
-func (h *TaskHandler) Show(w http.ResponseWriter, r *http.Request) {
-	id, err := strconv.Atoi(r.PathValue("id"))
+func (h *TaskHandler) Show(c *echo.Context) error {
+	id, err := strconv.Atoi(c.Param("id"))
 	if err != nil {
-		Error(w, r, ErrorCode404)
-		return
+		return Error(c, ErrorCode404)
 	}
 
-	user := GetUserFromContext(r.Context())
+	ctx := c.Request().Context()
+	user := GetUserFromContext(ctx)
 
-	task, err := h.tasks.Get(r.Context(), user.ID, id)
+	task, err := h.tasks.Get(ctx, user.ID, id)
 	if err != nil {
-		slog.ErrorContext(r.Context(), "get task", slog.Any("error", err))
-		Error(w, r, ErrorCode500)
-		return
+		slog.ErrorContext(ctx, "get task", slog.Any("error", err))
+		return Error(c, ErrorCode500)
 	}
 
-	data := TaskData{
+	return render(c, http.StatusOK, "partial/tasks", &TaskData{
 		LayoutData: LayoutData{
-			Authorized:  IsAuthorized(r.Context()),
-			AccountName: GetUserFromContext(r.Context()).Name,
+			Authorized:  IsAuthorized(ctx),
+			AccountName: user.Name,
 		},
 		Tasks:     []domain.Task{task},
 		LastIndex: -1,
 		NextPage:  0,
 		Limit:     0,
 		Status:    "",
-	}
-
-	body, err := views.Render("partial/tasks", &data)
-	if err != nil {
-		slog.ErrorContext(r.Context(), "render template", slog.Any("error", err))
-		Error(w, r, ErrorCode500)
-		return
-	}
-
-	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-
-	w.WriteHeader(http.StatusOK)
-	if _, err := w.Write(body); err != nil {
-		slog.ErrorContext(r.Context(), "write response", slog.Any("error", err))
-		return
-	}
+	})
 }
 
-func (h *TaskHandler) Edit(w http.ResponseWriter, r *http.Request) {
-	id, err := strconv.Atoi(r.PathValue("id"))
+func (h *TaskHandler) Edit(c *echo.Context) error {
+	id, err := strconv.Atoi(c.Param("id"))
 	if err != nil {
-		Error(w, r, ErrorCode404)
-		return
+		return Error(c, ErrorCode404)
 	}
 
-	user := GetUserFromContext(r.Context())
+	ctx := c.Request().Context()
+	user := GetUserFromContext(ctx)
 
-	task, err := h.tasks.Get(r.Context(), user.ID, id)
+	task, err := h.tasks.Get(ctx, user.ID, id)
 	if err != nil {
-		slog.ErrorContext(r.Context(), "get task", slog.Any("error", err))
-		Error(w, r, ErrorCode500)
-		return
+		slog.ErrorContext(ctx, "get task", slog.Any("error", err))
+		return Error(c, ErrorCode500)
 	}
 
-	body, err := views.Render("partial/task_edit", task)
-	if err != nil {
-		slog.ErrorContext(r.Context(), "render template", slog.Any("error", err))
-		Error(w, r, ErrorCode500)
-		return
-	}
-
-	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-
-	w.WriteHeader(http.StatusOK)
-	if _, err := w.Write(body); err != nil {
-		slog.ErrorContext(r.Context(), "write response", slog.Any("error", err))
-		return
-	}
+	return render(c, http.StatusOK, "partial/task_edit", task)
 }
 
-func (h *TaskHandler) Create(w http.ResponseWriter, r *http.Request) {
+func (h *TaskHandler) Create(c *echo.Context) error {
+	r := c.Request()
 	title := strings.TrimSpace(r.PostForm.Get("title"))
 	if title == "" {
-		Error(w, r, ErrorCode400)
-		return
+		return Error(c, ErrorCode400)
 	}
 
 	user := GetUserFromContext(r.Context())
 
 	task, err := h.tasks.Add(r.Context(), user.ID, title)
 	if err != nil {
-		MapUsecaseError(w, r, err, "add task")
-		return
+		return MapUsecaseError(c, err, "add task")
 	}
 
-	data := TaskData{
+	return render(c, http.StatusCreated, "partial/tasks", &TaskData{
 		LayoutData: LayoutData{Authorized: false, AccountName: ""},
 		Tasks:      []domain.Task{task},
 		LastIndex:  -1,
 		NextPage:   0,
 		Limit:      0,
 		Status:     "",
-	}
-
-	body, err := views.Render("partial/tasks", &data)
-	if err != nil {
-		slog.ErrorContext(r.Context(), "render template", slog.Any("error", err))
-		Error(w, r, ErrorCode500)
-		return
-	}
-
-	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-
-	w.WriteHeader(http.StatusCreated)
-	if _, err := w.Write(body); err != nil {
-		slog.ErrorContext(r.Context(), "write response", slog.Any("error", err))
-		return
-	}
+	})
 }
 
-func (h *TaskHandler) UpdateTitle(w http.ResponseWriter, r *http.Request) {
-	id, err := strconv.Atoi(r.PathValue("id"))
+func (h *TaskHandler) UpdateTitle(c *echo.Context) error {
+	id, err := strconv.Atoi(c.Param("id"))
 	if err != nil {
-		Error(w, r, ErrorCode404)
-		return
+		return Error(c, ErrorCode404)
 	}
 
+	r := c.Request()
 	title := strings.TrimSpace(r.PostForm.Get("title"))
 	if title == "" {
-		Error(w, r, ErrorCode400)
-		return
+		return Error(c, ErrorCode400)
 	}
 
 	user := GetUserFromContext(r.Context())
 
 	task, err := h.tasks.UpdateTitle(r.Context(), user.ID, id, title)
 	if err != nil {
-		MapUsecaseError(w, r, err, "update task title")
-		return
+		return MapUsecaseError(c, err, "update task title")
 	}
 
-	data := TaskData{
+	return render(c, http.StatusOK, "partial/tasks", &TaskData{
 		LayoutData: LayoutData{Authorized: false, AccountName: ""},
 		Tasks:      []domain.Task{task},
 		LastIndex:  -1,
 		NextPage:   0,
 		Limit:      0,
 		Status:     "",
-	}
-
-	body, err := views.Render("partial/tasks", &data)
-	if err != nil {
-		slog.ErrorContext(r.Context(), "render template", slog.Any("error", err))
-		Error(w, r, ErrorCode500)
-		return
-	}
-
-	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-
-	w.WriteHeader(http.StatusOK)
-	if _, err := w.Write(body); err != nil {
-		slog.ErrorContext(r.Context(), "write response", slog.Any("error", err))
-		return
-	}
+	})
 }
-func (h *TaskHandler) UpdateStatus(w http.ResponseWriter, r *http.Request) {
-	id, err := strconv.Atoi(r.PathValue("id"))
+
+func (h *TaskHandler) UpdateStatus(c *echo.Context) error {
+	id, err := strconv.Atoi(c.Param("id"))
 	if err != nil {
-		Error(w, r, ErrorCode404)
-		return
+		return Error(c, ErrorCode404)
 	}
 
+	r := c.Request()
 	status := r.PostForm.Get("status")
 	if _, err := domain.ParseTaskStatus(status); err != nil {
-		Error(w, r, ErrorCode400)
-		return
+		return Error(c, ErrorCode400)
 	}
 
 	user := GetUserFromContext(r.Context())
 
 	if _, err := h.tasks.UpdateStatus(r.Context(), user.ID, id, status); err != nil {
-		MapUsecaseError(w, r, err, "update task status")
-		return
+		return MapUsecaseError(c, err, "update task status")
 	}
 
-	w.WriteHeader(http.StatusNoContent)
+	return c.NoContent(http.StatusNoContent)
 }
 
-func (h *TaskHandler) Destroy(w http.ResponseWriter, r *http.Request) {
-	id, err := strconv.Atoi(r.PathValue("id"))
+func (h *TaskHandler) Destroy(c *echo.Context) error {
+	id, err := strconv.Atoi(c.Param("id"))
 	if err != nil {
-		Error(w, r, ErrorCode404)
-		return
+		return Error(c, ErrorCode404)
 	}
 
-	user := GetUserFromContext(r.Context())
+	ctx := c.Request().Context()
+	user := GetUserFromContext(ctx)
 
-	if err := h.tasks.Delete(r.Context(), user.ID, id); err != nil {
-		slog.ErrorContext(r.Context(), "delete task", slog.Any("error", err))
-		Error(w, r, ErrorCode500)
-		return
+	if err := h.tasks.Delete(ctx, user.ID, id); err != nil {
+		slog.ErrorContext(ctx, "delete task", slog.Any("error", err))
+		return Error(c, ErrorCode500)
 	}
 
-	w.WriteHeader(http.StatusOK)
+	return c.NoContent(http.StatusOK)
 }

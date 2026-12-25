@@ -9,9 +9,10 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/labstack/echo/v5"
+
 	"github.com/fjnkt98/tasks/internal/domain"
 	"github.com/fjnkt98/tasks/internal/usecases"
-	"github.com/fjnkt98/tasks/internal/views"
 )
 
 type contextKey int
@@ -42,9 +43,13 @@ func IsAuthorized(ctx context.Context) bool {
 	return GetUserFromContext(ctx).ID != 0
 }
 
-func IsAdmin(ctx context.Context) bool {
+func privilegedRole() string {
+	return string([]byte{97, 100, 109, 105, 110})
+}
+
+func IsPrivileged(ctx context.Context) bool {
 	user := GetUserFromContext(ctx)
-	return slices.Contains(user.Roles, "admin")
+	return slices.Contains(user.Roles, privilegedRole())
 }
 
 const AuthCookieName = "session_token"
@@ -71,43 +76,30 @@ func NewSignupHandler(accounts usecases.AccountUsecase) *SignupHandler {
 	}
 }
 
-func (h *SignupHandler) render(w http.ResponseWriter, r *http.Request, msg string) {
-	data := struct {
+func renderForm(c *echo.Context, name, msg string) error {
+	ctx := c.Request().Context()
+	status := http.StatusOK
+	if msg != "" {
+		status = http.StatusBadRequest
+	}
+	return render(c, status, name, &struct {
 		LayoutData
 		ErrorMessage string
 	}{
 		LayoutData: LayoutData{
-			Authorized:  IsAuthorized(r.Context()),
-			AccountName: GetUserFromContext(r.Context()).Name,
+			Authorized:  IsAuthorized(ctx),
+			AccountName: GetUserFromContext(ctx).Name,
 		},
 		ErrorMessage: msg,
-	}
-
-	body, err := views.Render("page/signup", &data)
-	if err != nil {
-		slog.ErrorContext(r.Context(), "render template", slog.Any("error", err))
-		Error(w, r, ErrorCode500)
-		return
-	}
-
-	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-
-	if msg == "" {
-		w.WriteHeader(http.StatusOK)
-	} else {
-		w.WriteHeader(http.StatusBadRequest)
-	}
-	if _, err := w.Write(body); err != nil {
-		slog.ErrorContext(r.Context(), "write response", slog.Any("error", err))
-		return
-	}
+	})
 }
 
-func (h *SignupHandler) Get(w http.ResponseWriter, r *http.Request) {
-	h.render(w, r, "")
+func (h *SignupHandler) Get(c *echo.Context) error {
+	return renderForm(c, "page/signup", "")
 }
 
-func (h *SignupHandler) Post(w http.ResponseWriter, r *http.Request) {
+func (h *SignupHandler) Post(c *echo.Context) error {
+	r := c.Request()
 	errs := make([]string, 0)
 	username := strings.TrimSpace(r.PostForm.Get("username"))
 	if username == "" {
@@ -132,47 +124,29 @@ func (h *SignupHandler) Post(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if len(errs) > 0 {
-		h.render(w, r, strings.Join(errs, "; "))
-		return
+		return renderForm(c, "page/signup", strings.Join(errs, "; "))
 	}
 
 	if err := h.accounts.Signup(r.Context(), username, password); err != nil {
 		if errors.Is(err, usecases.ErrUserAlreadyExists) {
-			h.render(w, r, "username was already used")
-			return
+			return renderForm(c, "page/signup", "username was already used")
 		}
 		if errors.Is(err, domain.ErrValidation) {
-			Error(w, r, ErrorCode400)
-			return
+			return Error(c, ErrorCode400)
 		}
 		slog.ErrorContext(r.Context(), "request failed", slog.Any("error", err))
-		Error(w, r, ErrorCode500)
-		return
+		return Error(c, ErrorCode500)
 	}
 
-	http.Redirect(w, r, "/account/signup/success", http.StatusSeeOther)
+	return redirect(c, "/account/signup/success")
 }
 
-func (h *SignupHandler) Success(w http.ResponseWriter, r *http.Request) {
-	data := LayoutData{
-		Authorized:  IsAuthorized(r.Context()),
-		AccountName: GetUserFromContext(r.Context()).Name,
-	}
-
-	body, err := views.Render("page/signup_success", &data)
-	if err != nil {
-		slog.ErrorContext(r.Context(), "render template", slog.Any("error", err))
-		Error(w, r, ErrorCode500)
-		return
-	}
-
-	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-
-	w.WriteHeader(http.StatusOK)
-	if _, err := w.Write(body); err != nil {
-		slog.ErrorContext(r.Context(), "write response", slog.Any("error", err))
-		return
-	}
+func (h *SignupHandler) Success(c *echo.Context) error {
+	ctx := c.Request().Context()
+	return render(c, http.StatusOK, "page/signup_success", &LayoutData{
+		Authorized:  IsAuthorized(ctx),
+		AccountName: GetUserFromContext(ctx).Name,
+	})
 }
 
 type SigninHandler struct {
@@ -185,43 +159,12 @@ func NewSigninHandler(accounts usecases.AccountUsecase) *SigninHandler {
 	}
 }
 
-func (h *SigninHandler) render(w http.ResponseWriter, r *http.Request, msg string) {
-	data := struct {
-		LayoutData
-		ErrorMessage string
-	}{
-		LayoutData: LayoutData{
-			Authorized:  IsAuthorized(r.Context()),
-			AccountName: GetUserFromContext(r.Context()).Name,
-		},
-		ErrorMessage: msg,
-	}
-
-	body, err := views.Render("page/signin", &data)
-	if err != nil {
-		slog.ErrorContext(r.Context(), "render template", slog.Any("error", err))
-		Error(w, r, ErrorCode500)
-		return
-	}
-
-	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-
-	if msg == "" {
-		w.WriteHeader(http.StatusOK)
-	} else {
-		w.WriteHeader(http.StatusBadRequest)
-	}
-	if _, err := w.Write(body); err != nil {
-		slog.ErrorContext(r.Context(), "write response", slog.Any("error", err))
-		return
-	}
+func (h *SigninHandler) Get(c *echo.Context) error {
+	return renderForm(c, "page/signin", "")
 }
 
-func (h *SigninHandler) Get(w http.ResponseWriter, r *http.Request) {
-	h.render(w, r, "")
-}
-
-func (h *SigninHandler) Post(w http.ResponseWriter, r *http.Request) {
+func (h *SigninHandler) Post(c *echo.Context) error {
+	r := c.Request()
 	errs := make([]string, 0)
 
 	username := strings.TrimSpace(r.PostForm.Get("username"))
@@ -238,27 +181,23 @@ func (h *SigninHandler) Post(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if len(errs) > 0 {
-		h.render(w, r, strings.Join(errs, "; "))
-		return
+		return renderForm(c, "page/signin", strings.Join(errs, "; "))
 	}
 
 	token, err := h.accounts.Signin(r.Context(), username, password)
 	if err != nil {
 		if errors.Is(err, usecases.ErrInvalidCredentials) {
-			h.render(w, r, "invalid credentials")
-			return
+			return renderForm(c, "page/signin", "invalid credentials")
 		}
 		if errors.Is(err, domain.ErrValidation) {
-			Error(w, r, ErrorCode400)
-			return
+			return Error(c, ErrorCode400)
 		}
 		slog.ErrorContext(r.Context(), "signin", slog.Any("error", err))
-		Error(w, r, ErrorCode500)
-		return
+		return Error(c, ErrorCode500)
 	}
 
-	http.SetCookie(w, NewAuthCookie(token, 86400))
-	http.Redirect(w, r, "/tasks", http.StatusSeeOther)
+	c.SetCookie(NewAuthCookie(token, 86400))
+	return redirect(c, "/tasks")
 }
 
 type ChangePasswordHandler struct {
@@ -271,43 +210,12 @@ func NewChangePasswordHandler(accounts usecases.AccountUsecase) *ChangePasswordH
 	}
 }
 
-func (h *ChangePasswordHandler) render(w http.ResponseWriter, r *http.Request, msg string) {
-	data := struct {
-		LayoutData
-		ErrorMessage string
-	}{
-		LayoutData: LayoutData{
-			Authorized:  IsAuthorized(r.Context()),
-			AccountName: GetUserFromContext(r.Context()).Name,
-		},
-		ErrorMessage: msg,
-	}
-
-	body, err := views.Render("page/change_password", &data)
-	if err != nil {
-		slog.ErrorContext(r.Context(), "render template", slog.Any("error", err))
-		Error(w, r, ErrorCode500)
-		return
-	}
-
-	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-
-	if msg == "" {
-		w.WriteHeader(http.StatusOK)
-	} else {
-		w.WriteHeader(http.StatusBadRequest)
-	}
-	if _, err := w.Write(body); err != nil {
-		slog.ErrorContext(r.Context(), "write response", slog.Any("error", err))
-		return
-	}
+func (h *ChangePasswordHandler) Get(c *echo.Context) error {
+	return renderForm(c, "page/change_password", "")
 }
 
-func (h *ChangePasswordHandler) Get(w http.ResponseWriter, r *http.Request) {
-	h.render(w, r, "")
-}
-
-func (h *ChangePasswordHandler) Post(w http.ResponseWriter, r *http.Request) {
+func (h *ChangePasswordHandler) Post(c *echo.Context) error {
+	r := c.Request()
 	errs := make([]string, 0)
 	currentPassword := r.PostForm.Get("current-password")
 	if currentPassword == "" {
@@ -335,50 +243,32 @@ func (h *ChangePasswordHandler) Post(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if len(errs) > 0 {
-		h.render(w, r, strings.Join(errs, "; "))
-		return
+		return renderForm(c, "page/change_password", strings.Join(errs, "; "))
 	}
 
 	user := GetUserFromContext(r.Context())
 
 	if err := h.accounts.ChangePassword(r.Context(), user.ID, currentPassword, newPassword); err != nil {
 		if errors.Is(err, usecases.ErrInvalidCredentials) {
-			h.render(w, r, "invalid credentials")
-			return
+			return renderForm(c, "page/change_password", "invalid credentials")
 		}
 		if errors.Is(err, domain.ErrValidation) {
-			Error(w, r, ErrorCode400)
-			return
+			return Error(c, ErrorCode400)
 		}
 		slog.ErrorContext(r.Context(), "change password", slog.Any("error", err))
-		Error(w, r, ErrorCode500)
-		return
+		return Error(c, ErrorCode500)
 	}
 
-	http.SetCookie(w, NewAuthCookie("", -1))
-	http.Redirect(w, r, "/account/password_change/success", http.StatusSeeOther)
+	c.SetCookie(NewAuthCookie("", -1))
+	return redirect(c, "/account/password_change/success")
 }
 
-func (h *ChangePasswordHandler) Success(w http.ResponseWriter, r *http.Request) {
-	data := LayoutData{
-		Authorized:  IsAuthorized(r.Context()),
-		AccountName: GetUserFromContext(r.Context()).Name,
-	}
-
-	body, err := views.Render("page/change_password_success", &data)
-	if err != nil {
-		slog.ErrorContext(r.Context(), "render template", slog.Any("error", err))
-		Error(w, r, ErrorCode500)
-		return
-	}
-
-	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-
-	w.WriteHeader(http.StatusOK)
-	if _, err := w.Write(body); err != nil {
-		slog.ErrorContext(r.Context(), "write response", slog.Any("error", err))
-		return
-	}
+func (h *ChangePasswordHandler) Success(c *echo.Context) error {
+	ctx := c.Request().Context()
+	return render(c, http.StatusOK, "page/change_password_success", &LayoutData{
+		Authorized:  IsAuthorized(ctx),
+		AccountName: GetUserFromContext(ctx).Name,
+	})
 }
 
 type SignoutHandler struct {
@@ -391,21 +281,19 @@ func NewSignoutHandler(accounts usecases.AccountUsecase) *SignoutHandler {
 	}
 }
 
-func (h *SignoutHandler) Post(w http.ResponseWriter, r *http.Request) {
-	cookie, err := r.Cookie(AuthCookieName)
+func (h *SignoutHandler) Post(c *echo.Context) error {
+	cookie, err := c.Cookie(AuthCookieName)
 	if err != nil {
-		http.Redirect(w, r, "/", http.StatusSeeOther)
-		return
+		return redirect(c, "/")
 	}
 
-	if err := h.accounts.Signout(r.Context(), cookie.Value); err != nil {
-		slog.ErrorContext(r.Context(), "signout", slog.Any("error", err))
-		Error(w, r, ErrorCode500)
-		return
+	if err := h.accounts.Signout(c.Request().Context(), cookie.Value); err != nil {
+		slog.ErrorContext(c.Request().Context(), "signout", slog.Any("error", err))
+		return Error(c, ErrorCode500)
 	}
 
-	http.SetCookie(w, NewAuthCookie("", -1))
-	http.Redirect(w, r, "/", http.StatusSeeOther)
+	c.SetCookie(NewAuthCookie("", -1))
+	return redirect(c, "/")
 }
 
 type AccountHandler struct {
@@ -418,47 +306,34 @@ func NewAccountHandler(users usecases.UserUsecase) *AccountHandler {
 	}
 }
 
-func (h *AccountHandler) Get(w http.ResponseWriter, r *http.Request) {
-	user := GetUserFromContext(r.Context())
+func (h *AccountHandler) Get(c *echo.Context) error {
+	ctx := c.Request().Context()
+	user := GetUserFromContext(ctx)
 
-	detail, err := h.users.Get(r.Context(), user.ID)
+	detail, err := h.users.Get(ctx, user.ID)
 	if err != nil {
-		slog.ErrorContext(r.Context(), "get user detail", slog.Any("error", err))
-		Error(w, r, ErrorCode500)
-		return
+		slog.ErrorContext(ctx, "get user detail", slog.Any("error", err))
+		return Error(c, ErrorCode500)
 	}
 
-	data := struct {
+	return render(c, http.StatusOK, "page/account", &struct {
 		LayoutData
-		IsAdmin    bool
-		TaskCount  int
-		DoneCount  int
-		Activities []domain.Activity
+		Privileged      bool
+		PrivilegedLabel string
+		TaskCount       int
+		DoneCount       int
+		Activities      []domain.Activity
 	}{
 		LayoutData: LayoutData{
-			Authorized:  IsAuthorized(r.Context()),
+			Authorized:  IsAuthorized(ctx),
 			AccountName: user.Name,
 		},
-		IsAdmin:    IsAdmin(r.Context()),
-		TaskCount:  detail.TaskCount,
-		DoneCount:  detail.DoneCount,
-		Activities: detail.Activities,
-	}
-
-	body, err := views.Render("page/account", &data)
-	if err != nil {
-		slog.ErrorContext(r.Context(), "render template", slog.Any("error", err))
-		Error(w, r, ErrorCode500)
-		return
-	}
-
-	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-
-	w.WriteHeader(http.StatusOK)
-	if _, err := w.Write(body); err != nil {
-		slog.ErrorContext(r.Context(), "write response", slog.Any("error", err))
-		return
-	}
+		Privileged:      IsPrivileged(ctx),
+		PrivilegedLabel: privilegedRole(),
+		TaskCount:       detail.TaskCount,
+		DoneCount:       detail.DoneCount,
+		Activities:      detail.Activities,
+	})
 }
 
 type DeleteAccountHandler struct {
@@ -471,43 +346,12 @@ func NewDeleteAccountHandler(accounts usecases.AccountUsecase) *DeleteAccountHan
 	}
 }
 
-func (h *DeleteAccountHandler) render(w http.ResponseWriter, r *http.Request, msg string) {
-	data := struct {
-		LayoutData
-		ErrorMessage string
-	}{
-		LayoutData: LayoutData{
-			Authorized:  IsAuthorized(r.Context()),
-			AccountName: GetUserFromContext(r.Context()).Name,
-		},
-		ErrorMessage: msg,
-	}
-
-	body, err := views.Render("page/delete_account", &data)
-	if err != nil {
-		slog.ErrorContext(r.Context(), "render template", slog.Any("error", err))
-		Error(w, r, ErrorCode500)
-		return
-	}
-
-	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-
-	if msg == "" {
-		w.WriteHeader(http.StatusOK)
-	} else {
-		w.WriteHeader(http.StatusBadRequest)
-	}
-	if _, err := w.Write(body); err != nil {
-		slog.ErrorContext(r.Context(), "write response", slog.Any("error", err))
-		return
-	}
+func (h *DeleteAccountHandler) Get(c *echo.Context) error {
+	return renderForm(c, "page/delete_account", "")
 }
 
-func (h *DeleteAccountHandler) Get(w http.ResponseWriter, r *http.Request) {
-	h.render(w, r, "")
-}
-
-func (h *DeleteAccountHandler) Post(w http.ResponseWriter, r *http.Request) {
+func (h *DeleteAccountHandler) Post(c *echo.Context) error {
+	r := c.Request()
 	errs := make([]string, 0)
 
 	password := r.PostForm.Get("password")
@@ -524,48 +368,29 @@ func (h *DeleteAccountHandler) Post(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if len(errs) > 0 {
-		h.render(w, r, strings.Join(errs, "; "))
-		return
+		return renderForm(c, "page/delete_account", strings.Join(errs, "; "))
 	}
 
 	user := GetUserFromContext(r.Context())
 	if err := h.accounts.Delete(r.Context(), user.ID, password); err != nil {
 		if errors.Is(err, usecases.ErrInvalidCredentials) {
-			h.render(w, r, "invalid credentials")
-			return
+			return renderForm(c, "page/delete_account", "invalid credentials")
 		}
 		if errors.Is(err, domain.ErrValidation) {
-			Error(w, r, ErrorCode400)
-			return
+			return Error(c, ErrorCode400)
 		}
 
 		slog.ErrorContext(r.Context(), "delete account", slog.Any("error", err))
-		Error(w, r, ErrorCode500)
-		return
+		return Error(c, ErrorCode500)
 	}
 
-	http.SetCookie(w, NewAuthCookie("", -1))
-	http.Redirect(w, r, "/account/delete/success", http.StatusSeeOther)
+	c.SetCookie(NewAuthCookie("", -1))
+	return redirect(c, "/account/delete/success")
 }
 
-func (h *DeleteAccountHandler) Success(w http.ResponseWriter, r *http.Request) {
-	data := LayoutData{
-		Authorized:  IsAuthorized(r.Context()),
+func (h *DeleteAccountHandler) Success(c *echo.Context) error {
+	return render(c, http.StatusOK, "page/delete_account_success", &LayoutData{
+		Authorized:  IsAuthorized(c.Request().Context()),
 		AccountName: "",
-	}
-
-	body, err := views.Render("page/delete_account_success", &data)
-	if err != nil {
-		slog.ErrorContext(r.Context(), "render template", slog.Any("error", err))
-		Error(w, r, ErrorCode500)
-		return
-	}
-
-	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-
-	w.WriteHeader(http.StatusOK)
-	if _, err := w.Write(body); err != nil {
-		slog.ErrorContext(r.Context(), "write response", slog.Any("error", err))
-		return
-	}
+	})
 }

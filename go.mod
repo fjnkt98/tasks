@@ -4,6 +4,7 @@ go 1.27.5
 
 require (
 	github.com/XSAM/otelsql v0.44.0
+	github.com/labstack/echo/v5 v5.5.0
 	github.com/mattn/go-sqlite3 v1.14.55
 	github.com/stretchr/testify v1.12.1
 	go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp v0.73.0

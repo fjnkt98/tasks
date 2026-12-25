@@ -4,83 +4,51 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
-	"slices"
-	"time"
+
+	"github.com/labstack/echo/v5"
 
 	"github.com/fjnkt98/tasks/internal/usecases"
 )
 
-type Middleware func(http.Handler) http.Handler
-
-func NewChainedMiddleware(middlewares ...Middleware) Middleware {
-	return func(h http.Handler) http.Handler {
-		for _, m := range slices.Backward(middlewares) {
-			h = m(h)
-		}
-		return h
-	}
-}
-
-func NewLoggingMiddleware() Middleware {
-	return func(next http.Handler) http.Handler {
-		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			start := time.Now()
-
-			next.ServeHTTP(w, r)
-
-			slog.InfoContext(
-				r.Context(), "ok",
-				slog.String("addr", r.RemoteAddr),
-				slog.String("method", r.Method),
-				slog.String("path", r.URL.Path),
-				slog.String("referer", r.Referer()),
-				slog.String("host", r.Host),
-				slog.Int64("delta", time.Since(start).Milliseconds()),
-			)
-		})
-	}
-}
-
-func NewRecoveryMiddleware() Middleware {
-	return func(next http.Handler) http.Handler {
-		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+func NewRecoveryMiddleware() echo.MiddlewareFunc {
+	return func(next echo.HandlerFunc) echo.HandlerFunc {
+		//nolint:nonamedreturns // named err lets the deferred recover replace the returned error
+		return func(c *echo.Context) (err error) {
 			defer func() {
 				if recovered := recover(); recovered != nil {
-					if err, ok := recovered.(error); ok && errors.Is(err, http.ErrAbortHandler) {
-						panic(err)
+					if abort, ok := recovered.(error); ok && errors.Is(abort, http.ErrAbortHandler) {
+						panic(abort)
 					}
-					slog.ErrorContext(r.Context(), "panic recovered", slog.Any("error", recovered))
-					Error(w, r, ErrorCode500)
+					slog.ErrorContext(c.Request().Context(), "panic recovered", slog.Any("error", recovered))
+					err = Error(c, ErrorCode500)
 				}
 			}()
 
-			next.ServeHTTP(w, r)
-		})
+			return next(c)
+		}
 	}
 }
 
-func NewSessionMiddleware(sessions usecases.SessionUsecase) Middleware {
-	return func(next http.Handler) http.Handler {
-		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			cookie, err := r.Cookie(AuthCookieName)
+func NewSessionMiddleware(sessions usecases.SessionUsecase) echo.MiddlewareFunc {
+	return func(next echo.HandlerFunc) echo.HandlerFunc {
+		return func(c *echo.Context) error {
+			cookie, err := c.Cookie(AuthCookieName)
 			if err != nil {
-				next.ServeHTTP(w, r)
-				return
+				return next(c)
 			}
 
+			r := c.Request()
 			session, err := sessions.Continue(r.Context(), cookie.Value)
 			if errors.Is(err, usecases.ErrSessionInvalid) {
-				http.SetCookie(w, NewAuthCookie("", -1))
-				next.ServeHTTP(w, r)
-				return
+				c.SetCookie(NewAuthCookie("", -1))
+				return next(c)
 			}
 			if err != nil {
 				slog.ErrorContext(r.Context(), "continue session", slog.Any("error", err))
-				Error(w, r, ErrorCode500)
-				return
+				return Error(c, ErrorCode500)
 			}
 
-			http.SetCookie(w, NewAuthCookie(cookie.Value, 86400))
+			c.SetCookie(NewAuthCookie(cookie.Value, 86400))
 
 			roles := make([]string, len(session.Roles))
 			for i, role := range session.Roles {
@@ -91,58 +59,63 @@ func NewSessionMiddleware(sessions usecases.SessionUsecase) Middleware {
 				Name:  session.UserName,
 				Roles: roles,
 			})
-			next.ServeHTTP(w, r.WithContext(ctx))
-		})
+			c.SetRequest(r.WithContext(ctx))
+			return next(c)
+		}
 	}
 }
 
-func NewSigninRequiredMiddleware() Middleware {
-	return func(next http.Handler) http.Handler {
-		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			if IsAuthorized(r.Context()) {
-				next.ServeHTTP(w, r)
-				return
+func NewSigninRequiredMiddleware() echo.MiddlewareFunc {
+	return func(next echo.HandlerFunc) echo.HandlerFunc {
+		return func(c *echo.Context) error {
+			if IsAuthorized(c.Request().Context()) {
+				return next(c)
 			}
-			http.Redirect(w, r, "/account/signin", http.StatusSeeOther)
-		})
+			return redirect(c, "/account/signin")
+		}
 	}
 }
 
-func NewAdminRequiredMiddleware() Middleware {
-	return func(next http.Handler) http.Handler {
-		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			if IsAdmin(r.Context()) {
-				next.ServeHTTP(w, r)
-				return
+func NewPrivilegedRequiredMiddleware() echo.MiddlewareFunc {
+	return func(next echo.HandlerFunc) echo.HandlerFunc {
+		return func(c *echo.Context) error {
+			if IsPrivileged(c.Request().Context()) {
+				return next(c)
 			}
-
-			http.Redirect(w, r, "/", http.StatusSeeOther)
-		})
+			return redirect(c, "/")
+		}
 	}
 }
 
-func NewByteLimitMiddleware() Middleware {
-	return func(next http.Handler) http.Handler {
-		return http.MaxBytesHandler(
-			http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				if r.Method == http.MethodPost || r.Method == http.MethodPut || r.Method == http.MethodPatch {
-					if err := r.ParseForm(); err != nil {
-						if _, ok := errors.AsType[*http.MaxBytesError](err); ok {
-							http.Error(w, "request body too large", http.StatusRequestEntityTooLarge)
-							return
-						}
-						http.Error(w, "bad request", http.StatusBadRequest)
-						return
+func NewByteLimitMiddleware() echo.MiddlewareFunc {
+	return func(next echo.HandlerFunc) echo.HandlerFunc {
+		return func(c *echo.Context) error {
+			r := c.Request()
+			r.Body = http.MaxBytesReader(c.Response(), r.Body, 1<<20)
+			if r.Method == http.MethodPost || r.Method == http.MethodPut || r.Method == http.MethodPatch {
+				if err := r.ParseForm(); err != nil {
+					if _, ok := errors.AsType[*http.MaxBytesError](err); ok {
+						http.Error(c.Response(), "request body too large", http.StatusRequestEntityTooLarge)
+						return nil
 					}
+					http.Error(c.Response(), "bad request", http.StatusBadRequest)
+					return nil
 				}
-				next.ServeHTTP(w, r)
-			}),
-			1<<20,
-		)
+			}
+			return next(c)
+		}
 	}
 }
 
-func NewCrossOriginProtectionMiddleware() Middleware {
+func NewCrossOriginProtectionMiddleware() echo.MiddlewareFunc {
 	protection := http.NewCrossOriginProtection()
-	return protection.Handler
+	return func(next echo.HandlerFunc) echo.HandlerFunc {
+		return func(c *echo.Context) error {
+			if err := protection.Check(c.Request()); err != nil {
+				http.Error(c.Response(), err.Error(), http.StatusForbidden)
+				return nil
+			}
+			return next(c)
+		}
+	}
 }
