@@ -6,6 +6,8 @@ import (
 	"log/slog"
 	"net/http"
 
+	"github.com/labstack/echo/v5"
+
 	"github.com/fjnkt98/tasks/internal/domain"
 	"github.com/fjnkt98/tasks/internal/views"
 )
@@ -40,24 +42,24 @@ var mapping = map[ErrorCode]struct {
 	},
 }
 
-func MapUsecaseError(w http.ResponseWriter, r *http.Request, err error, logMsg string) {
+func MapUsecaseError(c *echo.Context, err error, logMsg string) error {
 	if errors.Is(err, domain.ErrValidation) {
-		Error(w, r, ErrorCode400)
-		return
+		return Error(c, ErrorCode400)
 	}
-	slog.ErrorContext(r.Context(), logMsg, slog.Any("error", err))
-	Error(w, r, ErrorCode500)
+	slog.ErrorContext(c.Request().Context(), logMsg, slog.Any("error", err))
+	return Error(c, ErrorCode500)
 }
 
-func Error(w http.ResponseWriter, r *http.Request, code ErrorCode) {
+func Error(c *echo.Context, code ErrorCode) error {
 	metadata, ok := mapping[code]
 	if !ok {
 		panic(fmt.Sprintf("unknown error code %d", code))
 	}
 
+	r := c.Request()
 	if IsHTMX(r) {
-		http.Error(w, metadata.message, metadata.status)
-		return
+		http.Error(c.Response(), metadata.message, metadata.status)
+		return nil
 	}
 
 	data := LayoutData{
@@ -68,15 +70,9 @@ func Error(w http.ResponseWriter, r *http.Request, code ErrorCode) {
 	body, err := views.Render(metadata.template, &data)
 	if err != nil {
 		slog.ErrorContext(r.Context(), "render template", slog.Any("error", err))
-		http.Error(w, "server error", http.StatusInternalServerError)
-		return
+		http.Error(c.Response(), "server error", http.StatusInternalServerError)
+		return nil
 	}
 
-	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-
-	w.WriteHeader(metadata.status)
-	if _, err := w.Write(body); err != nil {
-		slog.ErrorContext(r.Context(), "write response", slog.Any("error", err))
-		return
-	}
+	return c.Blob(metadata.status, "text/html; charset=utf-8", body)
 }

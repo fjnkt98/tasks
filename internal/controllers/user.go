@@ -6,9 +6,10 @@ import (
 	"net/http"
 	"strconv"
 
+	"github.com/labstack/echo/v5"
+
 	"github.com/fjnkt98/tasks/internal/domain"
 	"github.com/fjnkt98/tasks/internal/usecases"
-	"github.com/fjnkt98/tasks/internal/views"
 )
 
 type UserHandler struct {
@@ -21,7 +22,8 @@ func NewUserHandler(users usecases.UserUsecase) *UserHandler {
 	}
 }
 
-func (h *UserHandler) Index(w http.ResponseWriter, r *http.Request) {
+func (h *UserHandler) Index(c *echo.Context) error {
+	r := c.Request()
 	values := r.URL.Query()
 	var err error
 
@@ -34,15 +36,13 @@ func (h *UserHandler) Index(w http.ResponseWriter, r *http.Request) {
 		page = max(page, 1)
 	}
 	if page > 1000 {
-		Error(w, r, ErrorCode400)
-		return
+		return Error(c, ErrorCode400)
 	}
 
 	users, err := h.users.List(r.Context(), page, 100)
 	if err != nil {
 		slog.ErrorContext(r.Context(), "select users", slog.Any("error", err))
-		Error(w, r, ErrorCode500)
-		return
+		return Error(c, ErrorCode500)
 	}
 
 	data := struct {
@@ -66,43 +66,26 @@ func (h *UserHandler) Index(w http.ResponseWriter, r *http.Request) {
 		HasNext: users.HasNext && page < 1000,
 	}
 
-	var body []byte
 	if IsHTMX(r) {
-		body, err = views.Render("partial/users", &data)
-	} else {
-		body, err = views.Render("page/users", &data)
+		return render(c, http.StatusOK, "partial/users", &data)
 	}
-	if err != nil {
-		slog.ErrorContext(r.Context(), "render template", slog.Any("error", err))
-		Error(w, r, ErrorCode500)
-		return
-	}
-
-	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-
-	w.WriteHeader(http.StatusOK)
-	if _, err := w.Write(body); err != nil {
-		slog.ErrorContext(r.Context(), "write response", slog.Any("error", err))
-		return
-	}
+	return render(c, http.StatusOK, "page/users", &data)
 }
 
-func (h *UserHandler) Show(w http.ResponseWriter, r *http.Request) {
-	id, err := strconv.Atoi(r.PathValue("id"))
+func (h *UserHandler) Show(c *echo.Context) error {
+	id, err := strconv.Atoi(c.Param("id"))
 	if err != nil {
-		Error(w, r, ErrorCode404)
-		return
+		return Error(c, ErrorCode404)
 	}
 
-	detail, err := h.users.Get(r.Context(), id)
+	ctx := c.Request().Context()
+	detail, err := h.users.Get(ctx, id)
 	if err != nil {
 		if errors.Is(err, usecases.ErrNotFound) {
-			Error(w, r, ErrorCode404)
-			return
+			return Error(c, ErrorCode404)
 		}
-		slog.ErrorContext(r.Context(), "get user", slog.Any("error", err))
-		Error(w, r, ErrorCode500)
-		return
+		slog.ErrorContext(ctx, "get user", slog.Any("error", err))
+		return Error(c, ErrorCode500)
 	}
 
 	roles := make([]string, len(detail.Roles))
@@ -120,8 +103,8 @@ func (h *UserHandler) Show(w http.ResponseWriter, r *http.Request) {
 		Activities []domain.Activity
 	}{
 		LayoutData: LayoutData{
-			Authorized:  IsAuthorized(r.Context()),
-			AccountName: GetUserFromContext(r.Context()).Name,
+			Authorized:  IsAuthorized(ctx),
+			AccountName: GetUserFromContext(ctx).Name,
 		},
 		UserID:     detail.User.ID(),
 		UserName:   detail.User.Name(),
@@ -131,18 +114,5 @@ func (h *UserHandler) Show(w http.ResponseWriter, r *http.Request) {
 		Activities: detail.Activities,
 	}
 
-	body, err := views.Render("page/user", data)
-	if err != nil {
-		slog.ErrorContext(r.Context(), "render template", slog.Any("error", err))
-		Error(w, r, ErrorCode500)
-		return
-	}
-
-	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-
-	w.WriteHeader(http.StatusOK)
-	if _, err := w.Write(body); err != nil {
-		slog.ErrorContext(r.Context(), "write response", slog.Any("error", err))
-		return
-	}
+	return render(c, http.StatusOK, "page/user", data)
 }

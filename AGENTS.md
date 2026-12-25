@@ -4,7 +4,7 @@ Learning project: a small Go ToDo web app (SQLite + HTMX). Prefer small, reviewa
 
 ## Principles
 
-Build with the Go standard library as far as practical. Prefer `net/http`, `database/sql`, `html/template`, `log/slog`, and other stdlib packages over application frameworks or heavy middleware stacks. Keep third-party dependencies minimal and intentional (drivers, OTel, test helpers, etc.). Feature work and rearchitecture must keep this goal; do not introduce a web framework or similar abstraction layer unless explicitly asked.
+Build with the Go standard library as far as practical. HTTP routing and middleware use Echo v5 (`github.com/labstack/echo/v5`). Prefer `database/sql`, `html/template`, `log/slog`, and other stdlib packages over additional frameworks or heavy middleware stacks. Keep third-party dependencies minimal and intentional (Echo, drivers, OTel, test helpers, etc.). Do not introduce another web framework unless explicitly asked.
 
 Prefer self-explanatory code over narrative comments. Documentation comments (including GoDoc) are forbidden; `mise run lint:go` runs `tools/nodoccomments` to enforce this. Allowed exceptions: `//nolint` / `//go:` / `//line` / build constraints / `//#nosec`, and `// Code generated ... DO NOT EDIT.` markers.
 
