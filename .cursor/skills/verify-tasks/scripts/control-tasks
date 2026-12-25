@@ -1,0 +1,391 @@
+#!/usr/bin/env python3
+import argparse
+import json
+import os
+import shutil
+import signal
+import socket
+import sqlite3
+import subprocess
+import sys
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+from http.cookiejar import Cookie, CookieJar
+from pathlib import Path
+
+REPO = Path(__file__).resolve().parents[4]
+SKILL = Path(__file__).resolve().parents[1]
+
+
+def run_dir() -> Path:
+    raw = os.environ.get("TASKS_VERIFY_DIR")
+    if not raw:
+        raise SystemExit("TASKS_VERIFY_DIR is required")
+    return Path(raw)
+
+
+def state_path() -> Path:
+    return run_dir() / "state.json"
+
+
+def load_state() -> dict:
+    path = state_path()
+    if not path.exists():
+        raise SystemExit(f"no verification instance at {path}; run launch first")
+    return json.loads(path.read_text())
+
+
+def save_state(state: dict) -> None:
+    state_path().write_text(json.dumps(state, indent=2) + "\n")
+
+
+def free_port() -> int:
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
+        sock.bind(("127.0.0.1", 0))
+        return sock.getsockname()[1]
+
+
+def pid_alive(pid: int) -> bool:
+    try:
+        os.kill(pid, 0)
+    except OSError:
+        return False
+    return True
+
+
+def wait_ready(base: str, timeout: float = 20.0) -> None:
+    deadline = time.time() + timeout
+    last = None
+    while time.time() < deadline:
+        try:
+            with urllib.request.urlopen(base + "/", timeout=1) as res:
+                body = res.read().decode("utf-8", "replace")
+                if res.status == 200 and "Tasks" in body:
+                    return
+                last = f"status={res.status}"
+        except Exception as err:  # noqa: BLE001
+            last = str(err)
+        time.sleep(0.2)
+    raise SystemExit(f"server did not become ready: {last}")
+
+
+def cookie_path(jar_name: str) -> Path:
+    return Path(load_state()["run_dir"]) / f"{jar_name}.cookies"
+
+
+def load_jar(jar_name: str) -> CookieJar:
+    jar = CookieJar()
+    path = cookie_path(jar_name)
+    if not path.exists():
+        return jar
+    payload = json.loads(path.read_text())
+    items = payload["cookies"] if isinstance(payload, dict) else payload
+    for item in items:
+        jar.set_cookie(
+            Cookie(
+                version=0,
+                name=item["name"],
+                value=item["value"],
+                port=None,
+                port_specified=False,
+                domain=item.get("domain", "127.0.0.1"),
+                domain_specified=True,
+                domain_initial_dot=False,
+                path=item.get("path", "/"),
+                path_specified=True,
+                secure=False,
+                expires=None,
+                discard=True,
+                comment=None,
+                comment_url=None,
+                rest={"HttpOnly": None},
+                rfc2109=False,
+            )
+        )
+    return jar
+
+
+def save_jar(jar_name: str, jar: CookieJar) -> None:
+    cookies = []
+    token = ""
+    for cookie in jar:
+        cookies.append(
+            {
+                "name": cookie.name,
+                "value": cookie.value,
+                "domain": cookie.domain,
+                "path": cookie.path,
+            }
+        )
+        if cookie.name == "session_token":
+            token = cookie.value
+    cookie_path(jar_name).write_text(json.dumps({"cookies": cookies, "session_token": token}))
+
+
+def opener_for(jar_name: str):
+    jar = load_jar(jar_name)
+    opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(jar))
+    return opener, jar
+
+
+def cookie_header(jar: CookieJar) -> str:
+    parts = []
+    for cookie in jar:
+        parts.append(f"{cookie.name}={cookie.value}")
+    return "; ".join(parts)
+
+
+def session_token(jar: CookieJar) -> str:
+    for cookie in jar:
+        if cookie.name == "session_token":
+            return cookie.value
+    return ""
+
+
+def cmd_launch(_: argparse.Namespace) -> None:
+    dest = run_dir()
+    if dest.exists() and (dest / "state.json").exists():
+        raise SystemExit(f"{dest} already has a launched instance; cleanup first")
+    dest.mkdir(parents=True, exist_ok=True)
+    artifacts = Path(os.environ.get("TASKS_VERIFY_ARTIFACTS", dest / "artifacts"))
+    artifacts.mkdir(parents=True, exist_ok=True)
+
+    db_file = dest / "app.db"
+    dsn = f"file:{db_file}"
+    subprocess.run(
+        [
+            "sqlite3def",
+            str(db_file),
+            "--file",
+            str(REPO / "internal/schema/schema.sql"),
+            "--apply",
+            "--enable-drop",
+        ],
+        check=True,
+        cwd=REPO,
+    )
+
+    binary = dest / "tasks"
+    env = os.environ.copy()
+    env["CGO_ENABLED"] = "1"
+    subprocess.run(["go", "build", "-o", str(binary), "./cmd/tasks"], check=True, cwd=REPO, env=env)
+
+    port = int(os.environ.get("TASKS_VERIFY_PORT", free_port()))
+    log_path = dest / "server.log"
+    log = log_path.open("w")
+    proc_env = env.copy()
+    proc_env["PORT"] = str(port)
+    proc_env["DATABASE_URL"] = dsn
+    proc_env["USE_SECURE_COOKIE"] = "false"
+    proc = subprocess.Popen(
+        [str(binary)],
+        cwd=REPO,
+        env=proc_env,
+        stdout=log,
+        stderr=subprocess.STDOUT,
+        start_new_session=True,
+    )
+    base = f"http://127.0.0.1:{port}"
+    try:
+        wait_ready(base)
+    except Exception:
+        proc.send_signal(signal.SIGTERM)
+        raise
+
+    conn = sqlite3.connect(db_file)
+    tables = {row[0] for row in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+    conn.close()
+    needed = {"users", "sessions", "tasks", "roles", "user_role_relations", "activities"}
+    missing = needed - tables
+    if missing:
+        proc.send_signal(signal.SIGTERM)
+        raise SystemExit(f"schema incomplete, missing {sorted(missing)}")
+
+    save_state(
+        {
+            "run_dir": str(dest),
+            "artifacts": str(artifacts),
+            "pid": proc.pid,
+            "port": port,
+            "base": base,
+            "db": str(db_file),
+            "dsn": dsn,
+            "log": str(log_path),
+            "binary": str(binary),
+        }
+    )
+    print(json.dumps({"ok": True, "base": base, "pid": proc.pid, "db": str(db_file)}))
+
+
+def cmd_doctor(_: argparse.Namespace) -> None:
+    state = load_state()
+    pid = int(state["pid"])
+    if not pid_alive(pid):
+        raise SystemExit(f"pid {pid} is not running")
+    cmdline = Path(f"/proc/{pid}/cmdline").read_bytes().replace(b"\x00", b" ").decode()
+    if state["binary"] not in cmdline and "tasks" not in cmdline:
+        raise SystemExit(f"pid {pid} is not the verification binary: {cmdline}")
+    with urllib.request.urlopen(state["base"] + "/", timeout=2) as res:
+        body = res.read().decode("utf-8", "replace")
+        if res.status != 200 or "Tasks" not in body:
+            raise SystemExit("home page is not usable")
+    with urllib.request.urlopen(state["base"] + "/account/signin", timeout=2) as res:
+        body = res.read().decode("utf-8", "replace")
+        if res.status != 200 or 'name="username"' not in body:
+            raise SystemExit("sign-in page is not usable")
+    print(
+        json.dumps(
+            {
+                "ok": True,
+                "base": state["base"],
+                "pid": pid,
+                "db": state["db"],
+                "artifacts": state["artifacts"],
+            }
+        )
+    )
+
+
+def cmd_http(args: argparse.Namespace) -> None:
+    state = load_state()
+    opener, jar = opener_for(args.client)
+    url = state["base"] + args.path
+    data = None
+    headers = {}
+    if args.data:
+        data = args.data.encode()
+        headers["Content-Type"] = "application/x-www-form-urlencoded"
+    if args.htmx:
+        headers["Hx-Request"] = "true"
+    req = urllib.request.Request(url, data=data, method=args.method, headers=headers)
+    try:
+        res = opener.open(req, timeout=5)
+        body = res.read().decode("utf-8", "replace")
+        status = res.status
+        final = res.geturl()
+    except urllib.error.HTTPError as err:
+        body = err.read().decode("utf-8", "replace")
+        status = err.code
+        final = err.geturl() if hasattr(err, "geturl") else url
+    save_jar(args.client, jar)
+    out = {
+        "status": status,
+        "url": final,
+        "session_token": session_token(jar),
+        "body": body,
+    }
+    if args.out:
+        Path(args.out).parent.mkdir(parents=True, exist_ok=True)
+        Path(args.out).write_text(body)
+        out["saved"] = args.out
+        out["body"] = body[:500]
+    print(json.dumps(out))
+
+
+def cmd_sqlite(args: argparse.Namespace) -> None:
+    state = load_state()
+    conn = sqlite3.connect(state["db"])
+    conn.row_factory = sqlite3.Row
+    rows = [dict(row) for row in conn.execute(args.sql)]
+    conn.close()
+    print(json.dumps(rows))
+
+
+def cmd_seed_operator(_: argparse.Namespace) -> None:
+    state = load_state()
+    env = os.environ.copy()
+    env["DATABASE_URL"] = state["dsn"]
+    subprocess.run(
+        ["go", "run", "./.cursor/skills/verify-tasks/helpers/setup-operator"],
+        check=True,
+        cwd=REPO,
+        env=env,
+    )
+    print(json.dumps({"ok": True}))
+
+
+def cmd_screenshot(args: argparse.Namespace) -> None:
+    state = load_state()
+    token = ""
+    if args.client:
+        jar_path = Path(state["run_dir"]) / f"{args.client}.cookies"
+        if jar_path.exists():
+            payload = json.loads(jar_path.read_text())
+            token = payload.get("session_token", "") if isinstance(payload, dict) else ""
+    out = Path(args.out)
+    subprocess.run(
+        ["node", str(SKILL / "scripts/screenshot.mjs"), state["base"] + args.path, str(out), token],
+        check=True,
+    )
+    print(json.dumps({"ok": True, "path": str(out)}))
+
+
+def cmd_cleanup(_: argparse.Namespace) -> None:
+    dest = run_dir()
+    path = dest / "state.json"
+    if path.exists():
+        state = json.loads(path.read_text())
+        pid = int(state["pid"])
+        if pid_alive(pid):
+            os.kill(pid, signal.SIGTERM)
+            for _ in range(25):
+                if not pid_alive(pid):
+                    break
+                time.sleep(0.1)
+            if pid_alive(pid):
+                os.kill(pid, signal.SIGKILL)
+        artifacts = Path(state["artifacts"])
+    else:
+        artifacts = Path(os.environ.get("TASKS_VERIFY_ARTIFACTS", dest / "artifacts"))
+    if dest.exists():
+        for child in dest.iterdir():
+            if child.resolve() == artifacts.resolve():
+                continue
+            if child.is_dir():
+                shutil.rmtree(child)
+            else:
+                child.unlink()
+    print(json.dumps({"ok": True, "artifacts": str(artifacts), "artifacts_exist": artifacts.exists()}))
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(prog="control-tasks")
+    sub = parser.add_subparsers(dest="cmd", required=True)
+
+    sub.add_parser("launch")
+    sub.add_parser("doctor")
+    sub.add_parser("seed-operator")
+    sub.add_parser("cleanup")
+
+    http = sub.add_parser("http")
+    http.add_argument("--client", default="default")
+    http.add_argument("--method", default="GET")
+    http.add_argument("--path", required=True)
+    http.add_argument("--data", default="")
+    http.add_argument("--htmx", action="store_true")
+    http.add_argument("--out")
+
+    sql = sub.add_parser("sqlite")
+    sql.add_argument("sql")
+
+    shot = sub.add_parser("screenshot")
+    shot.add_argument("--path", required=True)
+    shot.add_argument("--out", required=True)
+    shot.add_argument("--client", default="")
+
+    args = parser.parse_args()
+    {
+        "launch": cmd_launch,
+        "doctor": cmd_doctor,
+        "http": cmd_http,
+        "sqlite": cmd_sqlite,
+        "seed-operator": cmd_seed_operator,
+        "screenshot": cmd_screenshot,
+        "cleanup": cmd_cleanup,
+    }[args.cmd](args)
+
+
+if __name__ == "__main__":
+    main()
