@@ -128,9 +128,9 @@ Screenshots need `google-chrome` and Node. Pass `--client` so the screenshot req
 control-tasks cleanup
 ```
 
-Sends `SIGTERM` to the recorded pid only. Never `pkill` by process name. Then it deletes instance files under `$TASKS_VERIFY_DIR` and leaves `$TASKS_VERIFY_ARTIFACTS` in place. After cleanup, confirm the artifact files still exist.
+Sends `SIGTERM` to the recorded pid only. Never `pkill` by process name. The pid comes from `state.json` after a successful launch, or from `launch.pid` if launch started the process and then failed. Then cleanup deletes instance files under `$TASKS_VERIFY_DIR` and leaves `$TASKS_VERIFY_ARTIFACTS` in place. After cleanup, confirm the artifact files still exist.
 
-If launch or drive fails, still run cleanup so the port and process do not leak.
+If launch or drive fails, still run cleanup so the port and process do not leak. A failed readiness wait stops the process before `launch` exits.
 
 ## Helpers
 
